@@ -197,16 +197,16 @@ function createSqliteBackupScheduler(options = {}) {
           lastResult: 'ok',
         });
 
-        try {
-          const retention = backupService.cleanupRetention(cfg.sqliteBackupRetentionDays);
+        const retention = backupResult.retentionResult;
+        if (retention && retention.success) {
           if (typeof logger?.info === 'function') {
             logger.info(
               `SQLite backup retention cleaned removed=${retention.removedCount} scanned=${retention.scannedCount}`,
             );
           }
-        } catch (retentionError) {
+        } else if (retention) {
           if (typeof logger?.warn === 'function') {
-            logger.warn(`SQLite backup retention warning code=${retentionError.code || 'RETENTION_FAILED'}`);
+            logger.warn(`SQLite backup retention warning code=${retention.errorCode || 'RETENTION_FAILED'}`);
           }
         }
       } else {

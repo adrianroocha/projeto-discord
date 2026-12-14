@@ -58,7 +58,9 @@ async function createTestContext(options = {}) {
   process.env.SQLITE_BACKUP_DIRECTORY = options.sqliteBackupDirectory || path.join(tempDir, 'backups');
   process.env.SQLITE_BACKUP_TIME = options.sqliteBackupTime || '08:15';
   process.env.SQLITE_BACKUP_TIMEZONE = options.sqliteBackupTimezone || 'America/Sao_Paulo';
-  process.env.SQLITE_BACKUP_RETENTION_DAYS = String(options.sqliteBackupRetentionDays || 7);
+  process.env.SQLITE_BACKUP_RETENTION_COUNT = String(
+    options.sqliteBackupRetentionCount === undefined ? 2 : options.sqliteBackupRetentionCount,
+  );
   process.env.ADMIN_AUDIT_RETENTION_DAYS = String(options.adminAuditRetentionDays || 30);
   process.env.SQLITE_BACKUP_STARTUP_DELAY_SECONDS = String(
     options.sqliteBackupStartupDelaySeconds === undefined
@@ -104,7 +106,7 @@ async function createTestContext(options = {}) {
     delete process.env.SQLITE_BACKUP_DIRECTORY;
     delete process.env.SQLITE_BACKUP_TIME;
     delete process.env.SQLITE_BACKUP_TIMEZONE;
-    delete process.env.SQLITE_BACKUP_RETENTION_DAYS;
+    delete process.env.SQLITE_BACKUP_RETENTION_COUNT;
     delete process.env.ADMIN_AUDIT_RETENTION_DAYS;
     delete process.env.SQLITE_BACKUP_STARTUP_DELAY_SECONDS;
 

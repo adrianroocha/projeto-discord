@@ -100,7 +100,7 @@ SQLITE_BACKUP_ENABLED=true
 SQLITE_BACKUP_DIRECTORY=./backups
 SQLITE_BACKUP_TIME=08:15
 SQLITE_BACKUP_TIMEZONE=America/Sao_Paulo
-SQLITE_BACKUP_RETENTION_DAYS=7
+SQLITE_BACKUP_RETENTION_COUNT=2
 SQLITE_BACKUP_STARTUP_DELAY_SECONDS=60
 
 # Kick HTTP Hardening
@@ -121,7 +121,7 @@ KICK_HTTP_MAX_URL_LENGTH=8192
 - Backups SQLite usam API de backup consistente do próprio SQLite (via `better-sqlite3`) e não fazem cópia insegura de arquivo aberto.
 - O scheduler de backup diário roda em timezone IANA real (`SQLITE_BACKUP_TIMEZONE`), independente do timezone local do host.
 - O backup padrão executa às 08:15 em `America/Sao_Paulo`, após o fechamento padrão da fila às 08:00.
-- A retenção padrão remove backups antigos após 7 dias e preserva apenas arquivos do padrão do projeto.
+- A retenção padrão mantém os dois backups normais mais recentes; somente é aplicada após a criação e validação bem-sucedidas de um novo backup.
 - Limites HTTP da Kick (`KICK_HTTP_MAX_BODY_BYTES`, `KICK_HTTP_BODY_TIMEOUT_MS`, `KICK_HTTP_MAX_URL_LENGTH`) são opcionais e usam fallback seguro para os padrões quando ausentes, inválidos ou fora dos limites aceitos.
 
 ## Railway
@@ -170,7 +170,7 @@ BOT_OPERATOR_ROLE_IDS=
 SQLITE_BACKUP_ENABLED=true
 SQLITE_BACKUP_TIME=08:15
 SQLITE_BACKUP_TIMEZONE=America/Sao_Paulo
-SQLITE_BACKUP_RETENTION_DAYS=7
+SQLITE_BACKUP_RETENTION_COUNT=2
 SQLITE_BACKUP_STARTUP_DELAY_SECONDS=60
 
 # HTTP Kick hardening

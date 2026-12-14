@@ -7,6 +7,8 @@ const sqliteClient = require('../database/sqliteClient');
 const sqliteBackupRunsRepository = require('../database/sqliteBackupRunsRepository');
 
 const BACKUP_FILE_NAME_PATTERN = /^database-(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.sqlite$/;
+const MIN_BACKUP_RETENTION_COUNT = 2;
+const MAX_BACKUP_RETENTION_COUNT = 365;
 
 function nowMs() {
   return Date.now();
@@ -62,6 +64,22 @@ function buildTimestampedBackupName(dateValue = new Date()) {
   const minute = formatDatePart(dateValue.getMinutes(), 2);
   const second = formatDatePart(dateValue.getSeconds(), 2);
   return `database-${year}-${month}-${day}_${hour}-${minute}-${second}.sqlite`;
+}
+
+function isValidBackupFileName(fileName) {
+  const match = BACKUP_FILE_NAME_PATTERN.exec(fileName);
+  if (!match) {
+    return false;
+  }
+
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
+    return false;
+  }
+
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day >= 1 && day <= daysInMonth[month - 1];
 }
 
 function getSafeFileSizeBytes(filePath) {
@@ -143,7 +161,7 @@ function createSqliteBackupService(options = {}) {
     const items = fs.readdirSync(backupDirectory, { withFileTypes: true });
     return items
       .filter((entry) => entry.isFile())
-      .filter((entry) => BACKUP_FILE_NAME_PATTERN.test(entry.name))
+      .filter((entry) => isValidBackupFileName(entry.name))
       .map((entry) => {
         const fullPath = path.join(backupDirectory, entry.name);
         const stats = fs.statSync(fullPath);
@@ -154,57 +172,69 @@ function createSqliteBackupService(options = {}) {
           sizeBytes: Number(stats.size) || 0,
         };
       })
-      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      .sort((a, b) => (a.fileName < b.fileName ? 1 : a.fileName > b.fileName ? -1 : 0));
   }
 
-  function cleanupRetention(retentionDaysInput) {
+  function cleanupRetention(newBackupPath) {
     const { backupDirectory, dbPath } = getResolvedBackupDirectory();
-    const retentionDays = Number(retentionDaysInput ?? cfg.sqliteBackupRetentionDays);
-    if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 365) {
-      throw Object.assign(new Error('SQLITE_BACKUP_RETENTION_DAYS inválido.'), { code: 'INVALID_RETENTION_DAYS' });
+    const retentionCount = Number(cfg.sqliteBackupRetentionCount);
+    if (
+      !Number.isInteger(retentionCount) ||
+      retentionCount < MIN_BACKUP_RETENTION_COUNT ||
+      retentionCount > MAX_BACKUP_RETENTION_COUNT
+    ) {
+      throw Object.assign(new Error('SQLITE_BACKUP_RETENTION_COUNT inválido.'), {
+        code: 'INVALID_RETENTION_COUNT',
+      });
     }
 
-    if (!fs.existsSync(backupDirectory)) {
-      return { removedCount: 0, scannedCount: 0 };
+    const absoluteNewBackupPath = path.resolve(newBackupPath);
+    const backups = listBackupFiles().filter((backup) => {
+      return (
+        ensureInsideDirectory(backup.path, backupDirectory) &&
+        path.resolve(backup.path) !== path.resolve(dbPath) &&
+        (!activeTempPath || path.resolve(backup.path) !== path.resolve(activeTempPath))
+      );
+    });
+
+    if (!backups.some((backup) => path.resolve(backup.path) === absoluteNewBackupPath)) {
+      throw Object.assign(new Error('O backup recém-criado não foi encontrado para retenção.'), {
+        code: 'NEW_BACKUP_NOT_FOUND_FOR_RETENTION',
+      });
     }
 
-    const cutoffMs = nowFn() - retentionDays * 24 * 60 * 60 * 1000;
-    const entries = fs.readdirSync(backupDirectory, { withFileTypes: true });
+    for (const backup of backups) {
+      validateBackup(backup.path);
+    }
+
+    const retainedBackups = backups.slice(0, retentionCount);
+    if (!retainedBackups.some((backup) => path.resolve(backup.path) === absoluteNewBackupPath)) {
+      throw Object.assign(new Error('O backup recém-criado não está entre os backups mais recentes.'), {
+        code: 'NEW_BACKUP_OUTSIDE_RETENTION',
+      });
+    }
+
+    const obsoleteBackups = backups.slice(retentionCount).reverse();
     let removedCount = 0;
-    let scannedCount = 0;
 
-    for (const entry of entries) {
-      if (!entry.isFile()) {
-        continue;
+    for (const backup of obsoleteBackups) {
+      try {
+        fs.unlinkSync(backup.path);
+        removedCount += 1;
+      } catch (error) {
+        throw Object.assign(error, {
+          code: createErrorCode(error, 'RETENTION_DELETE_FAILED'),
+          removedCount,
+          scannedCount: backups.length,
+        });
       }
-      if (!BACKUP_FILE_NAME_PATTERN.test(entry.name)) {
-        continue;
-      }
-
-      const filePath = path.join(backupDirectory, entry.name);
-      if (!ensureInsideDirectory(filePath, backupDirectory)) {
-        continue;
-      }
-
-      if (path.resolve(filePath) === path.resolve(dbPath)) {
-        continue;
-      }
-
-      if (activeTempPath && path.resolve(filePath) === path.resolve(activeTempPath)) {
-        continue;
-      }
-
-      scannedCount += 1;
-      const stats = fs.statSync(filePath);
-      if ((Number(stats.mtimeMs) || 0) >= cutoffMs) {
-        continue;
-      }
-
-      fs.unlinkSync(filePath);
-      removedCount += 1;
     }
 
-    return { removedCount, scannedCount };
+    return {
+      removedCount,
+      scannedCount: backups.length,
+      retainedCount: retainedBackups.length,
+    };
   }
 
   function recordRun(entry) {
@@ -295,6 +325,20 @@ function createSqliteBackupService(options = {}) {
           result: 'ok',
           errorCode: null,
         });
+
+        try {
+          response.retentionResult = {
+            success: true,
+            ...cleanupRetention(finalBackupPath),
+          };
+        } catch (retentionError) {
+          response.retentionResult = {
+            success: false,
+            removedCount: Number(retentionError.removedCount) || 0,
+            scannedCount: Number(retentionError.scannedCount) || 0,
+            errorCode: createErrorCode(retentionError, 'RETENTION_FAILED'),
+          };
+        }
 
         return response;
       } catch (error) {
@@ -389,7 +433,6 @@ function createSqliteBackupService(options = {}) {
   return {
     createBackup,
     validateBackup,
-    cleanupRetention,
     listBackupFiles,
     getLatestRuns,
     getStatus,
