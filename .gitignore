@@ -20,10 +20,12 @@ coverage/
 # Local-only LivePix diagnostics, synthetic tests, and test credentials
 .env.livepix.test
 src/scripts/livepixLocalSubscriptionDiagnostic.js
+src/scripts/livepixPlansOnlyDiagnostic.js
 src/scripts/livepixReadStatusDiagnostic.js
 src/scripts/livepixSubscriptionDiagnosticPresenter.js
 src/scripts/livepixSubscriptionValidatorDiagnostic.js
 tests/livepixLocalSubscriptionDiagnostic.test.js
+tests/livepixPlansOnlyDiagnostic.test.js
 tests/livepixSubscriptionDiagnosticPresenter.test.js
 
 # Logs

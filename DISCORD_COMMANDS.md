@@ -115,18 +115,18 @@ Este documento deve ser atualizado sempre que qualquer comando slash, botão ou 
 
 ## /livepix-consultas
 - Nome: /livepix-consultas
-- Finalidade: validar o acesso de leitura às consultas de assinaturas e planos LivePix.
+- Finalidade: validar o acesso de leitura às consultas de assinaturas LivePix.
 - Quem pode usar: Administrator.
 - Onde usar: servidor Discord.
 - Parâmetros: nenhum.
-- Resposta: ephemeral; informa o resultado da autenticação, o resultado de cada endpoint, a quantidade retornada na página e a distribuição por status das assinaturas (sem diferenciar maiúsculas/minúsculas) quando disponível. Distingue rejeição do serviço LivePix de rejeição pela validação adicional do comando, sem exibir o corpo da resposta. Se um endpoint estiver em cooldown após HTTP 429 com `X-RateLimit-Reset` Unix válido, informa quando a consulta poderá ser repetida e não chama esse endpoint.
-- Consultas: `GET /v2/subscriptions?page=1&limit=10` e `GET /v2/subscriptions/plans?page=1&limit=10`.
+- Resposta: ephemeral; informa o resultado da autenticação, a quantidade de assinaturas retornadas na página e a distribuição por status (sem diferenciar maiúsculas/minúsculas) quando disponível. Distingue rejeição do serviço LivePix de rejeição pela validação adicional do comando, sem exibir o corpo da resposta. Durante o cooldown global após HTTP 429, informa quando a consulta poderá ser repetida e não chama o endpoint.
+- Consultas: `GET /v2/subscriptions?page=1&limit=10`.
 - Efeitos no banco: nenhum.
 - Efeitos em cargo: nenhum.
 - Efeitos na fila: nenhum.
-- Limitações: mostra somente a primeira página, não o total da conta; não consulta transações. Requer `subscriptions:read` e `subscription-plans:read` em `LIVEPIX_OAUTH_SCOPES`.
-- Rate limit: o cooldown é independente por endpoint e só é aplicado quando a resposta 429 contém reset Unix válido; sem header válido, não é inventado um tempo de espera.
-- Segurança: não exibe dados de assinantes/planos, email, token ou segredo; não vincula contas Discord, não altera elegibilidade SUB e não concede nem remove cargos.
+- Limitações: mostra somente a primeira página, não o total da conta; não consulta transações. Requer `subscriptions:read` em `LIVEPIX_OAUTH_SCOPES`.
+- Rate limit: cooldown global por instância; `Retry-After` tem prioridade (segundos ou HTTP-date), seguido por `X-RateLimit-Reset` Unix e fallback de 60 segundos quando ambos forem ausentes ou inválidos. O cooldown é mantido em memória; reinicializações o apagam e instâncias diferentes não compartilham o estado.
+- Segurança: não exibe dados de assinantes, email, token ou segredo; não vincula contas Discord, não altera elegibilidade SUB e não concede nem remove cargos.
 
 ## /kick-link
 - Nome: /kick-link

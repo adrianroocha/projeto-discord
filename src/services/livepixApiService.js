@@ -1,3 +1,5 @@
+const RATE_LIMIT_FALLBACK_COOLDOWN_MS = 60 * 1000;
+
 class LivePixApiError extends Error {
   constructor(code, message, options = {}) {
     super(message);
@@ -15,11 +17,11 @@ function createLivePixApiService(options = {}) {
   const timeoutMs = Number(options.timeoutMs || 10_000);
   const oauthBaseUrl = (options.oauthBaseUrl || 'https://oauth.livepix.gg').replace(/\/$/, '');
   const apiBaseUrl = (options.apiBaseUrl || 'https://api.livepix.gg').replace(/\/$/, '');
-  const logger = options.logger || console;
   const subscriptionStatuses = new Set(['active', 'pending', 'cancelled']);
   const recurrences = new Set(['monthly', 'quarterly', 'semiannual', 'yearly']);
-  const endpointCooldowns = new Map();
-  const endpointLocks = new Map();
+  let requestQueue = Promise.resolve();
+  let cooldownUntilMs = null;
+  let cooldownRateLimitHeaders = null;
 
   if (typeof fetchImpl !== 'function') {
     throw new Error('Fetch API não está disponível para integração LivePix.');
@@ -157,84 +159,6 @@ function createLivePixApiService(options = {}) {
     );
   }
 
-  function isPlanAmount(value) {
-    if (typeof value === 'number') {
-      return Number.isSafeInteger(value) && value >= 0;
-    }
-
-    return typeof value === 'string' && value.length > 0 && value.trim() === value && /^[0-9]+$/.test(value);
-  }
-
-  function isSubscriptionPlan(plan) {
-    return (
-      plan &&
-      typeof plan === 'object' &&
-      !Array.isArray(plan) &&
-      typeof plan.id === 'string' &&
-      plan.id.length > 0 &&
-      typeof plan.slug === 'string' &&
-      plan.slug.length >= 1 &&
-      typeof plan.name === 'string' &&
-      plan.name.length >= 1 &&
-      typeof plan.description === 'string' &&
-      isPlanAmount(plan.amount) &&
-      typeof plan.currency === 'string' &&
-      /^[A-Z]{3}$/.test(plan.currency) &&
-      isDateTime(plan.createdAt)
-    );
-  }
-
-  function getValueType(value) {
-    if (value === null) {
-      return 'null';
-    }
-    if (Array.isArray(value)) {
-      return 'array';
-    }
-    return typeof value;
-  }
-
-  function describeFieldTypes(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return 'none';
-    }
-
-    const entries = Object.entries(value);
-    const fields = entries.slice(0, 20).map(([key, fieldValue]) => {
-      const safeKey = key.replace(/[^a-zA-Z0-9_$-]/g, '_').slice(0, 40) || 'unknown';
-      return `${safeKey}:${getValueType(fieldValue)}`;
-    });
-
-    if (entries.length > fields.length) {
-      fields.push('more');
-    }
-    return fields.join(',') || 'none';
-  }
-
-  function logInvalidPlansResponse(status, body) {
-    const data = body.data;
-    const itemShapes = new Set();
-    if (Array.isArray(data)) {
-      for (const item of data) {
-        itemShapes.add(describeFieldTypes(item));
-        if (itemShapes.size >= 5) {
-          break;
-        }
-      }
-    }
-
-    logger.warn(
-      [
-        'LivePix plans response invalid',
-        `status=${status}`,
-        `root_fields=${describeFieldTypes(body)}`,
-        `data_type=${getValueType(data)}`,
-        `item_count=${Array.isArray(data) ? data.length : 'n/a'}`,
-        `item_fields=${itemShapes.size > 0 ? [...itemShapes].join('|') : 'none'}`,
-      ].join(' '),
-    );
-  }
-
   function isSubscriptionTransaction(transaction) {
     return (
       transaction &&
@@ -257,13 +181,13 @@ function createLivePixApiService(options = {}) {
     return body.data;
   }
 
-  function getEndpointCooldown(endpoint) {
-    const cooldownUntil = endpointCooldowns.get(endpoint);
-    if (!cooldownUntil || cooldownUntil <= Date.now()) {
-      endpointCooldowns.delete(endpoint);
+  function getEndpointCooldown(_endpoint) {
+    if (!cooldownUntilMs || cooldownUntilMs <= Date.now()) {
+      cooldownUntilMs = null;
+      cooldownRateLimitHeaders = null;
       return null;
     }
-    return cooldownUntil;
+    return cooldownUntilMs;
   }
 
   function getHeader(response, name) {
@@ -282,6 +206,129 @@ function createLivePixApiService(options = {}) {
     return Number.isSafeInteger(resetAt) && resetAt <= 8.64e15 ? resetAt : null;
   }
 
+  function parseHttpDateTimestamp(weekdayName, dayValue, monthName, yearValue, hourValue, minuteValue, secondValue) {
+    const weekdayIndexes = {
+      Sun: 0,
+      Sunday: 0,
+      Mon: 1,
+      Monday: 1,
+      Tue: 2,
+      Tuesday: 2,
+      Wed: 3,
+      Wednesday: 3,
+      Thu: 4,
+      Thursday: 4,
+      Fri: 5,
+      Friday: 5,
+      Sat: 6,
+      Saturday: 6,
+    };
+    const monthIndexes = {
+      Jan: 0,
+      Feb: 1,
+      Mar: 2,
+      Apr: 3,
+      May: 4,
+      Jun: 5,
+      Jul: 6,
+      Aug: 7,
+      Sep: 8,
+      Oct: 9,
+      Nov: 10,
+      Dec: 11,
+    };
+    const weekdayIndex = weekdayIndexes[weekdayName];
+    const monthIndex = monthIndexes[monthName];
+    const day = Number(dayValue);
+    const year = Number(yearValue);
+    const hour = Number(hourValue);
+    const minute = Number(minuteValue);
+    const second = Number(secondValue);
+    const date = new Date(0);
+    date.setUTCFullYear(year, monthIndex, day);
+    date.setUTCHours(hour, minute, second, 0);
+    const timestamp = date.getTime();
+
+    if (
+      weekdayIndex === undefined ||
+      monthIndex === undefined ||
+      !Number.isSafeInteger(timestamp) ||
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== monthIndex ||
+      date.getUTCDate() !== day ||
+      date.getUTCHours() !== hour ||
+      date.getUTCMinutes() !== minute ||
+      date.getUTCSeconds() !== second ||
+      date.getUTCDay() !== weekdayIndex
+    ) {
+      return null;
+    }
+
+    return timestamp;
+  }
+
+  function parseHttpDate(value, referenceNow) {
+    const imfFixdate = value.match(
+      /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/,
+    );
+    if (imfFixdate) {
+      return parseHttpDateTimestamp(...imfFixdate.slice(1));
+    }
+
+    const rfc850Date = value.match(
+      /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/,
+    );
+    if (rfc850Date) {
+      const currentYear = new Date(referenceNow).getUTCFullYear();
+      const currentCentury = Math.floor(currentYear / 100) * 100;
+      let year = currentCentury + Number(rfc850Date[4]);
+      if (year > currentYear + 50) {
+        year -= 100;
+      }
+
+      return parseHttpDateTimestamp(
+        rfc850Date[1],
+        rfc850Date[2],
+        rfc850Date[3],
+        year,
+        rfc850Date[5],
+        rfc850Date[6],
+        rfc850Date[7],
+      );
+    }
+
+    const asctimeDate = value.match(
+      /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([ 0-9]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/,
+    );
+    if (asctimeDate) {
+      return parseHttpDateTimestamp(
+        asctimeDate[1],
+        asctimeDate[3].trim(),
+        asctimeDate[2],
+        asctimeDate[7],
+        asctimeDate[4],
+        asctimeDate[5],
+        asctimeDate[6],
+      );
+    }
+
+    return null;
+  }
+
+  function parseRetryAfter(value, referenceNow) {
+    if (!value) {
+      return null;
+    }
+
+    if (/^\d+$/.test(value)) {
+      const delaySeconds = Number(value);
+      const retryAt = referenceNow + delaySeconds * 1000;
+      return Number.isSafeInteger(delaySeconds) && Number.isSafeInteger(retryAt) ? retryAt : null;
+    }
+
+    return parseHttpDate(value, referenceNow);
+  }
+
   function rateLimitedError(rateLimitHeaders, cooldownUntil = null) {
     return new LivePixApiError('RATE_LIMITED', 'Limite de requisições da LivePix atingido.', {
       httpStatus: 429,
@@ -291,20 +338,18 @@ function createLivePixApiService(options = {}) {
     });
   }
 
-  async function requestJson(url, requestOptions = {}, onHttpStatus, endpointKey) {
-    const endpoint = endpointKey || new URL(url).pathname;
-    const previousRequest = endpointLocks.get(endpoint) || Promise.resolve();
+  async function requestJson(url, requestOptions = {}, onHttpStatus) {
+    const previousRequest = requestQueue;
     let releaseRequest;
-    const currentRequest = new Promise((resolve) => {
+    requestQueue = new Promise((resolve) => {
       releaseRequest = resolve;
     });
-    endpointLocks.set(endpoint, currentRequest);
 
     try {
       await previousRequest;
-      const activeCooldown = getEndpointCooldown(endpoint);
+      const activeCooldown = getEndpointCooldown();
       if (activeCooldown) {
-        throw rateLimitedError(null, activeCooldown);
+        throw rateLimitedError(cooldownRateLimitHeaders, activeCooldown);
       }
 
       const controller = new AbortController();
@@ -322,8 +367,8 @@ function createLivePixApiService(options = {}) {
           'X-RateLimit-Limit': getHeader(response, 'X-RateLimit-Limit'),
           'X-RateLimit-Remaining': getHeader(response, 'X-RateLimit-Remaining'),
           'X-RateLimit-Reset': getHeader(response, 'X-RateLimit-Reset'),
+          'Retry-After': getHeader(response, 'Retry-After'),
         };
-        const resetAt = parseRateLimitReset(rateLimitHeaders['X-RateLimit-Reset']);
         const rawBody = await response.text();
         let body = null;
 
@@ -337,9 +382,19 @@ function createLivePixApiService(options = {}) {
 
         if (!response.ok) {
           if (response.status === 429) {
-            const cooldownUntil = resetAt > Date.now() ? resetAt : null;
+            const now = Date.now();
+            const retryAfterAt = parseRetryAfter(rateLimitHeaders['Retry-After'], now);
+            const resetAt = parseRateLimitReset(rateLimitHeaders['X-RateLimit-Reset']);
+            const requestedCooldownUntil =
+              retryAfterAt !== null
+                ? retryAfterAt
+                : resetAt !== null
+                  ? resetAt
+                  : now + RATE_LIMIT_FALLBACK_COOLDOWN_MS;
+            const cooldownUntil = requestedCooldownUntil > now ? requestedCooldownUntil : null;
             if (cooldownUntil) {
-              endpointCooldowns.set(endpoint, cooldownUntil);
+              cooldownUntilMs = cooldownUntil;
+              cooldownRateLimitHeaders = rateLimitHeaders;
             }
             throw rateLimitedError(rateLimitHeaders, cooldownUntil);
           }
@@ -375,9 +430,6 @@ function createLivePixApiService(options = {}) {
       });
     } finally {
       releaseRequest();
-      if (endpointLocks.get(endpoint) === currentRequest) {
-        endpointLocks.delete(endpoint);
-      }
     }
   }
 
@@ -643,42 +695,6 @@ function createLivePixApiService(options = {}) {
     );
   }
 
-  async function listSubscriptionPlans(accessToken, options = {}) {
-    requireAccessToken(accessToken);
-    const query = validatePagination(options);
-    let httpStatus = 'unknown';
-    let body;
-    try {
-      body = await requestJson(
-        `${apiBaseUrl}/v2/subscriptions/plans${query}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            Accept: 'application/json',
-          },
-        },
-        (status) => {
-          httpStatus = status;
-        },
-      );
-    } catch (error) {
-      if (error?.code === 'INVALID_JSON_RESPONSE') {
-        logger.warn(`LivePix plans response invalid status=${httpStatus} json=invalid`);
-      }
-      throw error;
-    }
-
-    if (!Array.isArray(body.data) || !body.data.every(isSubscriptionPlan)) {
-      logInvalidPlansResponse(httpStatus, body);
-      throw invalidResponse(
-        'INVALID_SUBSCRIPTION_PLANS_RESPONSE',
-        'Resposta de planos de assinatura inválida da LivePix API.',
-      );
-    }
-    return body.data;
-  }
-
   return {
     exchangeClientCredentialsToken,
     exchangeAuthorizationCodeToken,
@@ -687,7 +703,6 @@ function createLivePixApiService(options = {}) {
     listSubscriptions,
     getSubscription,
     listSubscriptionTransactions,
-    listSubscriptionPlans,
     getEndpointCooldown,
   };
 }

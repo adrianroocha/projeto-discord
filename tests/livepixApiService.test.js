@@ -28,16 +28,6 @@ const subscription = {
   createdAt: '2023-01-01T10:00:00-03:00',
 };
 
-const subscriptionPlan = {
-  id: 'plan-basic',
-  slug: 'basic',
-  name: 'Plano Básico',
-  description: 'Plano básico',
-  amount: '100',
-  currency: 'BRL',
-  createdAt: '2023-01-01T10:00:00-03:00',
-};
-
 describe('livepixApiService', () => {
   test('troca authorization_code sem alterar o fluxo client_credentials', async () => {
     const fetchMock = jest.fn().mockResolvedValue(
@@ -452,7 +442,6 @@ describe('livepixApiService', () => {
     ['assinaturas', 'listSubscriptions', 'renewAt'],
     ['detalhes da assinatura', 'getSubscription', 'updatedAt'],
     ['transações', 'listSubscriptionTransactions', 'createdAt'],
-    ['planos', 'listSubscriptionPlans', 'createdAt'],
   ])('rejeita data inválida em %s', async (_label, method, field) => {
     const invalidDate = '2024-02-31T12:30:00Z';
     const transaction = {
@@ -467,9 +456,6 @@ describe('livepixApiService', () => {
       listSubscriptionTransactions: {
         data: [{ ...transaction, [field]: invalidDate }],
       },
-      listSubscriptionPlans: {
-        data: [{ ...subscriptionPlan, [field]: invalidDate }],
-      },
     };
     const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, responseByMethod[method]));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
@@ -477,7 +463,6 @@ describe('livepixApiService', () => {
       listSubscriptions: () => service.listSubscriptions('access-token'),
       getSubscription: () => service.getSubscription('access-token', subscription.id),
       listSubscriptionTransactions: () => service.listSubscriptionTransactions('access-token', subscription.id),
-      listSubscriptionPlans: () => service.listSubscriptionPlans('access-token'),
     }[method]();
 
     await expect(invocation).rejects.toMatchObject({
@@ -531,124 +516,21 @@ describe('livepixApiService', () => {
     });
   });
 
-  test('consulta planos com paginação e escopo autorizado pelo endpoint', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, { data: [subscriptionPlan] }));
+  test('assinaturas e transações continuam sem cache', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(makeResponse(200, { data: [] }))
+      .mockResolvedValueOnce(makeResponse(200, { data: [] }))
+      .mockResolvedValueOnce(makeResponse(200, { data: [] }))
+      .mockResolvedValueOnce(makeResponse(200, { data: [] }));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
 
-    await expect(service.listSubscriptionPlans('access-token', { page: 4, limit: 100 })).resolves.toEqual([
-      subscriptionPlan,
-    ]);
+    await service.listSubscriptions('access-token', { page: 1, limit: 10 });
+    await service.listSubscriptions('access-token', { page: 1, limit: 10 });
+    await service.listSubscriptionTransactions('access-token', subscription.id, { page: 1, limit: 10 });
+    await service.listSubscriptionTransactions('access-token', subscription.id, { page: 1, limit: 10 });
 
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.livepix.gg/v2/subscriptions/plans?page=4&limit=100');
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer access-token');
-  });
-
-  test('aceita lista vazia de planos', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, { data: [] }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    await expect(service.listSubscriptionPlans('access-token')).resolves.toEqual([]);
-  });
-
-  test.each(['100', 100])('aceita plano no formato observado e preserva amount (%s)', async (amount) => {
-    const plan = { ...subscriptionPlan, amount };
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, { data: [plan] }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    await expect(service.listSubscriptionPlans('access-token')).resolves.toEqual([plan]);
-  });
-
-  test.each([
-    ['zero como number', 0],
-    ['inteiro positivo como number', 42],
-    ['string numérica', '42'],
-    ['string acima de Number.MAX_SAFE_INTEGER', '9007199254740992'],
-    ['Number.MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER],
-  ])('aceita amount válido: %s e preserva tipo e conteúdo', async (_label, amount) => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, { data: [{ ...subscriptionPlan, amount }] }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    const [plan] = await service.listSubscriptionPlans('access-token');
-
-    expect(plan.amount).toBe(amount);
-    expect(typeof plan.amount).toBe(typeof amount);
-  });
-
-  test.each([
-    ['number acima de Number.MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER + 1],
-    ['number negativo', -1],
-    ['number fracionário', 1.5],
-    ['string vazia', ''],
-    ['string com espaços', ' '],
-    ['string com espaço inicial', ' 1'],
-    ['string com espaço final', '1 '],
-    ['string com sinal positivo', '+1'],
-    ['string com sinal negativo', '-1'],
-    ['string com ponto decimal', '1.0'],
-    ['string com notação científica', '1e3'],
-  ])('rejeita amount inválido: %s', async (_label, amount) => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, { data: [{ ...subscriptionPlan, amount }] }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    await expect(service.listSubscriptionPlans('access-token')).rejects.toMatchObject({
-      code: 'INVALID_SUBSCRIPTION_PLANS_RESPONSE',
-      httpStatus: 502,
-    });
-  });
-
-  test.each([
-    ['data ausente', {}],
-    ['data nulo', { data: null }],
-    ['data como objeto', { data: { plan: subscriptionPlan } }],
-    ['data como string', { data: 'plans' }],
-    ['item sem id obrigatório', { data: [{ ...subscriptionPlan, id: undefined }] }],
-    ['item sem descrição obrigatória', { data: [{ ...subscriptionPlan, description: undefined }] }],
-    ['descrição nula', { data: [{ ...subscriptionPlan, description: null }] }],
-    ['id vazio', { data: [{ ...subscriptionPlan, id: '' }] }],
-  ])('rejeita estrutura incompatível com o schema de planos: %s', async (_label, body) => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, body));
-    const service = createLivePixApiService({
-      fetchImpl: fetchMock,
-      logger: { warn: jest.fn() },
-    });
-
-    await expect(service.listSubscriptionPlans('access-token')).rejects.toMatchObject({
-      code: 'INVALID_SUBSCRIPTION_PLANS_RESPONSE',
-      httpStatus: 502,
-    });
-  });
-
-  test('registra somente metadados estruturais seguros para resposta inválida de planos', async () => {
-    const logger = { warn: jest.fn() };
-    const privatePlanName = 'sensitive plan name';
-    const fetchMock = jest.fn().mockResolvedValue(
-      makeResponse(200, {
-        data: [{ ...subscriptionPlan, name: privatePlanName, description: null }],
-      }),
-    );
-    const service = createLivePixApiService({ fetchImpl: fetchMock, logger });
-
-    await expect(service.listSubscriptionPlans('access-token')).rejects.toMatchObject({
-      code: 'INVALID_SUBSCRIPTION_PLANS_RESPONSE',
-    });
-    expect(logger.warn).toHaveBeenCalledWith(
-      'LivePix plans response invalid status=200 root_fields=data:array data_type=array item_count=1 item_fields=id:string,slug:string,name:string,description:null,amount:string,currency:string,createdAt:string',
-    );
-    expect(logger.warn.mock.calls.flat().join(' ')).not.toContain(privatePlanName);
-    expect(logger.warn.mock.calls.flat().join(' ')).not.toContain('access-token');
-  });
-
-  test('mapeia JSON inválido em consulta de planos sem registrar o corpo', async () => {
-    const logger = { warn: jest.fn() };
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, 'private response body'));
-    const service = createLivePixApiService({ fetchImpl: fetchMock, logger });
-
-    await expect(service.listSubscriptionPlans('access-token')).rejects.toMatchObject({
-      code: 'INVALID_JSON_RESPONSE',
-      httpStatus: 502,
-    });
-    expect(logger.warn).toHaveBeenCalledWith('LivePix plans response invalid status=200 json=invalid');
-    expect(logger.warn.mock.calls.flat().join(' ')).not.toContain('private response body');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   test('rejeita IDs e parâmetros inválidos sem enviar requisição', async () => {
@@ -671,10 +553,6 @@ describe('livepixApiService', () => {
       code: 'INVALID_REQUEST_OPTIONS',
       httpStatus: 400,
     });
-    await expect(service.listSubscriptionPlans('token', { unexpected: 'value' })).rejects.toMatchObject({
-      code: 'INVALID_REQUEST_OPTIONS',
-      httpStatus: 400,
-    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -682,9 +560,7 @@ describe('livepixApiService', () => {
     ['lista de assinaturas', 'listSubscriptions', { data: [{ id: 'invalid' }] }],
     ['detalhes da assinatura', 'getSubscription', { data: { id: 'invalid' } }],
     ['transações', 'listSubscriptionTransactions', { data: [{ id: 'invalid' }] }],
-    ['planos', 'listSubscriptionPlans', { data: [{ id: 'invalid' }] }],
     ['formato de data inválido', 'listSubscriptions', { data: [{ ...subscription, renewAt: 'soon' }] }],
-    ['data ausente', 'listSubscriptionPlans', { data: null }],
   ])('rejeita resposta malformada de %s', async (_label, method, responseBody) => {
     const fetchMock = jest.fn().mockResolvedValue(makeResponse(200, responseBody));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
@@ -692,7 +568,6 @@ describe('livepixApiService', () => {
       listSubscriptions: () => service.listSubscriptions('token'),
       getSubscription: () => service.getSubscription('token', subscription.id),
       listSubscriptionTransactions: () => service.listSubscriptionTransactions('token', subscription.id),
-      listSubscriptionPlans: () => service.listSubscriptionPlans('token'),
     }[method]();
 
     await expect(invocation).rejects.toMatchObject({
@@ -716,13 +591,14 @@ describe('livepixApiService', () => {
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer token');
   });
 
-  test('preserva headers do rate limit e ativa cooldown até o reset Unix válido', async () => {
+  test('usa Retry-After numérico prioritariamente e preserva os headers recebidos', async () => {
     const now = 2_000_000_000_000;
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
     const headers = {
       'X-RateLimit-Limit': '60',
       'X-RateLimit-Remaining': '0',
-      'X-RateLimit-Reset': String(now / 1000 + 30),
+      'X-RateLimit-Reset': String(now / 1000 + 90),
+      'Retry-After': '30',
     };
     const fetchMock = jest.fn().mockResolvedValue(makeResponse(429, { ignored: 'sensitive' }, headers));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
@@ -730,7 +606,9 @@ describe('livepixApiService', () => {
     try {
       await expect(service.listSubscriptions('private-token')).rejects.toMatchObject({
         code: 'RATE_LIMITED',
-        rateLimitHeaders: headers,
+        rateLimitHeaders: {
+          ...headers,
+        },
         cooldownUntil: now + 30_000,
       });
       expect(service.getEndpointCooldown('/v2/subscriptions')).toBe(now + 30_000);
@@ -740,84 +618,158 @@ describe('livepixApiService', () => {
     }
   });
 
-  test('HTTP 429 sem headers não inventa cooldown nem faz retry', async () => {
+  test.each([
+    ['IMF-fixdate', 'Thu, 01 Jan 2026 01:00:00 GMT'],
+    ['RFC 850', 'Thursday, 01-Jan-26 01:00:00 GMT'],
+    ['asctime', 'Thu Jan  1 01:00:00 2026'],
+  ])('interpreta Retry-After no formato HTTP-date %s', async (_label, retryAfter) => {
+    const now = Date.UTC(2026, 0, 1);
+    const retryAt = now + 60 * 60 * 1000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchMock = jest.fn().mockResolvedValue(makeResponse(429, {}, { 'Retry-After': retryAfter }));
+    const service = createLivePixApiService({ fetchImpl: fetchMock });
+
+    try {
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        cooldownUntil: retryAt,
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('usa X-RateLimit-Reset quando Retry-After está ausente ou inválido', async () => {
+    const now = 2_000_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        makeResponse(429, {}, { 'X-RateLimit-Reset': String(now / 1000 + 30), 'Retry-After': 'invalid' }),
+      )
+      .mockResolvedValueOnce(makeResponse(429, {}, { 'X-RateLimit-Reset': String(now / 1000 + 40) }));
+    const service = createLivePixApiService({ fetchImpl: fetchMock });
+
+    try {
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        cooldownUntil: now + 30_000,
+      });
+      nowSpy.mockReturnValue(now + 30_001);
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        cooldownUntil: now + 40_000,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test.each([
+    ['ausentes', {}],
+    [
+      'inválidos',
+      {
+        'X-RateLimit-Reset': 'not-a-timestamp',
+        'Retry-After': 'not-a-date',
+      },
+    ],
+  ])('usa fallback de 60 segundos quando os headers estão %s', async (_label, headers) => {
+    const now = 2_000_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchMock = jest.fn().mockResolvedValue(makeResponse(429, {}, headers));
+    const service = createLivePixApiService({ fetchImpl: fetchMock });
+
+    try {
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        cooldownUntil: now + 60_000,
+      });
+      expect(service.getEndpointCooldown()).toBe(now + 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('429 em qualquer endpoint bloqueia chamadas a todos os endpoints da instância', async () => {
+    const now = 2_000_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(makeResponse(429, {}, { 'Retry-After': '60' }));
+    const service = createLivePixApiService({ fetchImpl: fetchMock });
+
+    try {
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+      await expect(service.getSubscription('token', subscription.id)).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        cooldownUntil: now + 60_000,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('HTTP 429 sem headers usa fallback conservador e não faz retry', async () => {
+    const now = 2_000_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
     const fetchMock = jest.fn().mockResolvedValue(makeResponse(429, { private: 'body' }));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
 
-    await expect(service.listSubscriptions('token')).rejects.toMatchObject({
-      code: 'RATE_LIMITED',
-      rateLimitHeaders: {
-        'X-RateLimit-Limit': null,
-        'X-RateLimit-Remaining': null,
-        'X-RateLimit-Reset': null,
-      },
-      cooldownUntil: null,
-    });
-    expect(service.getEndpointCooldown('/v2/subscriptions')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    try {
+      await expect(service.listSubscriptions('token')).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        rateLimitHeaders: {
+          'X-RateLimit-Limit': null,
+          'X-RateLimit-Remaining': null,
+          'X-RateLimit-Reset': null,
+          'Retry-After': null,
+        },
+        cooldownUntil: now + 60_000,
+      });
+      expect(service.getEndpointCooldown('/v2/subscriptions')).toBe(now + 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
-  test('header de reset inválido é preservado sem ativar cooldown', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(
-      makeResponse(
-        429,
-        {},
-        {
-          'X-RateLimit-Limit': '60',
-          'X-RateLimit-Remaining': '0',
-          'X-RateLimit-Reset': 'not-a-timestamp',
-        },
-      ),
+  test('chamadas concorrentes a endpoints diferentes respeitam o cooldown global', async () => {
+    const now = 2_000_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    let resolveResponse;
+    const fetchMock = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveResponse = resolve;
+        }),
     );
     const service = createLivePixApiService({ fetchImpl: fetchMock });
+    const first = service.listSubscriptions('token');
+    const second = service.getSubscription('token', subscription.id);
 
-    await expect(service.listSubscriptions('token')).rejects.toMatchObject({
-      rateLimitHeaders: {
-        'X-RateLimit-Reset': 'not-a-timestamp',
-      },
-      cooldownUntil: null,
-    });
-    expect(service.getEndpointCooldown('/v2/subscriptions')).toBeNull();
+    try {
+      await Promise.resolve();
+      resolveResponse(makeResponse(429, {}, { 'Retry-After': '30' }));
+      const results = await Promise.allSettled([first, second]);
+
+      expect(results.map(({ reason }) => reason?.code)).toEqual(['RATE_LIMITED', 'RATE_LIMITED']);
+      expect(results[1].reason.cooldownUntil).toBe(now + 30_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
-  test('cooldown de assinaturas não bloqueia o endpoint de planos', async () => {
-    const resetAt = Math.floor(Date.now() / 1000) + 60;
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValueOnce(makeResponse(429, {}, { 'X-RateLimit-Reset': String(resetAt) }))
-      .mockResolvedValueOnce(makeResponse(200, { data: [] }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    await expect(service.listSubscriptions('token')).rejects.toMatchObject({
-      code: 'RATE_LIMITED',
-    });
-    await expect(service.listSubscriptionPlans('token')).resolves.toEqual([]);
-    await expect(service.listSubscriptions('token')).rejects.toMatchObject({
-      code: 'RATE_LIMITED',
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  test('chamadas simultâneas à mesma rota aguardam e respeitam o cooldown recebido', async () => {
-    const resetAt = Math.floor(Date.now() / 1000) + 60;
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(429, {}, { 'X-RateLimit-Reset': String(resetAt) }));
-    const service = createLivePixApiService({ fetchImpl: fetchMock });
-
-    const results = await Promise.allSettled([
-      service.listSubscriptions('token'),
-      service.listSubscriptions('token', { page: 2 }),
-    ]);
-
-    expect(results.map(({ reason }) => reason?.code)).toEqual(['RATE_LIMITED', 'RATE_LIMITED']);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  test('libera o endpoint após o horário do reset', async () => {
+  test('libera chamadas após a expiração do cooldown global', async () => {
     let now = 2_000_000_000_000;
     const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
     const fetchMock = jest
       .fn()
-      .mockResolvedValueOnce(makeResponse(429, {}, { 'X-RateLimit-Reset': String(now / 1000 + 2) }))
+      .mockResolvedValueOnce(makeResponse(429, {}, { 'Retry-After': '2' }))
       .mockResolvedValueOnce(makeResponse(200, { data: [] }));
     const service = createLivePixApiService({ fetchImpl: fetchMock });
 
@@ -828,26 +780,10 @@ describe('livepixApiService', () => {
       now += 2_001;
       await expect(service.listSubscriptions('token')).resolves.toEqual([]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(service.getEndpointCooldown('/v2/subscriptions')).toBeNull();
+      expect(service.getEndpointCooldown()).toBeNull();
     } finally {
       nowSpy.mockRestore();
     }
-  });
-
-  test.each([
-    [401, 'UNAUTHORIZED'],
-    [403, 'FORBIDDEN'],
-    [429, 'RATE_LIMITED'],
-  ])('preserva o mapeamento HTTP %i em consulta de planos', async (status, code) => {
-    const fetchMock = jest.fn().mockResolvedValue(makeResponse(status, { message: 'private response body' }));
-    const logger = { warn: jest.fn() };
-    const service = createLivePixApiService({ fetchImpl: fetchMock, logger });
-
-    await expect(service.listSubscriptionPlans('access-token')).rejects.toMatchObject({
-      code,
-      httpStatus: status,
-    });
-    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   test('mapeia 404 da assinatura sem expor o corpo da resposta', async () => {
@@ -884,7 +820,7 @@ describe('livepixApiService', () => {
     const networkService = createLivePixApiService({
       fetchImpl: jest.fn().mockRejectedValue(new Error('network details')),
     });
-    await expect(networkService.listSubscriptionPlans('token')).rejects.toMatchObject({
+    await expect(networkService.listSubscriptions('token')).rejects.toMatchObject({
       code: 'NETWORK_ERROR',
       httpStatus: 503,
     });

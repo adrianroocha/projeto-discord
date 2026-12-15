@@ -191,7 +191,7 @@ KICK_HTTP_MAX_URL_LENGTH=8192
 # LivePix
 LIVEPIX_CLIENT_ID=
 LIVEPIX_CLIENT_SECRET=
-LIVEPIX_OAUTH_SCOPES=account:read subscriptions:read subscription-plans:read
+LIVEPIX_OAUTH_SCOPES=account:read subscriptions:read
 LIVEPIX_LINK_CHANNEL_ID=
 LIVEPIX_REDIRECT_URI=https://DOMINIO/livepix/callback
 LIVEPIX_LINK_OAUTH_SCOPES=account:read
@@ -253,7 +253,7 @@ Documentação detalhada e mandatória de comandos slash e botões: [DISCORD_COM
 - `/kick-webhook-status` - mostra auditoria resumida do último webhook válido recebido pela integração Kick.
 - `/livepix-status` - consulta o vínculo LivePix do próprio usuário ou, com autorização operacional, de outro membro.
 - `/livepix-unlink` - desvincula administrativamente uma conta LivePix após confirmação temporária.
-- `/livepix-consultas` - valida consultas de assinaturas e planos LivePix (Administrator).
+- `/livepix-consultas` - valida a consulta de assinaturas LivePix (Administrator).
 
 ### Autorização operacional centralizada
 
@@ -486,7 +486,7 @@ O projeto já possui base funcional e suíte automatizada. A próxima expansão 
 
 - A integração usa o fluxo OAuth `client_credentials` da documentação oficial para autenticar a conta LivePix configurada na aplicação.
 - O token é obtido em `https://oauth.livepix.gg/oauth2/token`, mantido somente em memória e reutilizado até próximo da expiração; como esse fluxo não fornece refresh token na documentação, um novo token é solicitado quando necessário.
-- O escopo padrão é `account:read`; `LIVEPIX_OAUTH_SCOPES` aceita múltiplos escopos separados por espaços. Para `/livepix-consultas`, configure `account:read subscriptions:read subscription-plans:read`.
+- O escopo padrão é `account:read`; `LIVEPIX_OAUTH_SCOPES` aceita múltiplos escopos separados por espaços. Para `/livepix-consultas`, configure `account:read subscriptions:read`.
 - O fluxo administrativo `client_credentials` permanece separado do OAuth individual e é usado por `/livepix-consultas`; o vínculo de usuários não usa essas credenciais.
 - Configure `LIVEPIX_CLIENT_ID` e `LIVEPIX_CLIENT_SECRET` com as credenciais da aplicação LivePix. `LIVEPIX_OAUTH_SCOPES` é opcional e assume `account:read`.
 - O vínculo individual de usuários usa um fluxo separado `authorization_code` em `https://oauth.livepix.gg/oauth2/auth` e `https://oauth.livepix.gg/oauth2/token`, com callback `GET /livepix/callback` no mesmo servidor HTTP existente.
@@ -498,7 +498,8 @@ O projeto já possui base funcional e suíte automatizada. A próxima expansão 
 - O fluxo individual não renova tokens. Suporte a refresh só deve ser implementado após confirmação documental da LivePix sobre emissão, validade e rotação de refresh tokens.
 - `/livepix-status` consulta o estado local do vínculo Discord/LivePix. Consulta própria é livre; consulta de terceiros exige autorização operacional (`Administrator`, `Manage Guild` ou cargo em `BOT_OPERATOR_ROLE_IDS`) e é auditada. Quando vinculado, mostra somente o ID da conta LivePix persistido; não consulta API externa nem expõe tokens ou credenciais.
 - `/livepix-unlink` exige `Administrator`, usuário alvo e motivo. A confirmação de uso único expira em 5 minutos; ao confirmar, remove e audita somente o vínculo LivePix, sem alterar contas, vínculos, cargos ou dados da Kick.
-- O comando privado `/livepix-consultas` exige `Administrator` e consulta somente a primeira página (até 10 itens) de assinaturas e planos. Exibe contagens com status sem diferenciar maiúsculas/minúsculas, sem dados pessoais, sem percorrer páginas e sem consultar transações. Distingue falha do serviço LivePix de falha na validação adicional do comando sem exibir o corpo da resposta. Após HTTP 429 com `X-RateLimit-Reset` Unix válido, bloqueia novas consultas somente ao endpoint afetado até o reset; o comando informa o horário e não repete chamadas durante o cooldown.
+- O comando privado `/livepix-consultas` exige `Administrator` e consulta somente a primeira página (até 10 itens) de assinaturas. Exibe contagens por status sem diferenciar maiúsculas/minúsculas, sem dados pessoais, sem percorrer páginas e sem consultar transações. Distingue falha do serviço LivePix de falha na validação adicional do comando sem exibir o corpo da resposta.
+- Após HTTP 429, a instância aplica um cooldown global a todas as chamadas LivePix: usa `Retry-After` (segundos ou HTTP-date) como prioridade, `X-RateLimit-Reset` Unix como fallback e 60 segundos quando ambos forem ausentes ou inválidos. O cooldown é mantido em memória; reinicializações o apagam e instâncias diferentes não compartilham esse estado.
 - As consultas administrativas não identificam pagadores ou assinantes, não vinculam contas Discord, não concedem nem removem cargo SUB e não alteram elegibilidade.
 - Indisponibilidade, timeout ou credenciais inválidas são exibidos como falha de diagnóstico sem interromper o bot.
 

@@ -32,26 +32,6 @@ function validateSubscriptions(subscriptions) {
   return subscriptions;
 }
 
-function validatePlans(plans) {
-  if (
-    !Array.isArray(plans) ||
-    plans.some(
-      (plan) =>
-        !plan ||
-        typeof plan !== 'object' ||
-        Array.isArray(plan) ||
-        typeof plan.id !== 'string' ||
-        !plan.id ||
-        typeof plan.name !== 'string' ||
-        !plan.name,
-    )
-  ) {
-    throw invalidResponse('COMMAND_INVALID_SUBSCRIPTION_PLANS_RESPONSE');
-  }
-
-  return plans;
-}
-
 function describeError(error, context) {
   switch (error?.code) {
     case 'UNAUTHORIZED':
@@ -70,10 +50,6 @@ function describeError(error, context) {
       return 'O serviço LivePix rejeitou a resposta de assinaturas.';
     case 'COMMAND_INVALID_SUBSCRIPTIONS_RESPONSE':
       return 'A validação adicional do comando rejeitou a resposta de assinaturas.';
-    case 'INVALID_SUBSCRIPTION_PLANS_RESPONSE':
-      return 'O serviço LivePix rejeitou a resposta de planos.';
-    case 'COMMAND_INVALID_SUBSCRIPTION_PLANS_RESPONSE':
-      return 'A validação adicional do comando rejeitou a resposta de planos.';
     case 'INVALID_JSON_RESPONSE':
       return 'O serviço LivePix retornou JSON inválido.';
     case 'INVALID_TOKEN_RESPONSE':
@@ -134,7 +110,7 @@ function formatStatusCounts(subscriptions) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('livepix-consultas')
-    .setDescription('Valida consultas de assinaturas e planos LivePix.')
+    .setDescription('Valida consultas de assinaturas LivePix.')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   async execute(interaction) {
@@ -167,35 +143,28 @@ module.exports = {
         content: [
           '**Autenticação:** ❌ Falha — ' + reason,
           '**Assinaturas:** não consultadas devido à falha de autenticação.',
-          '**Planos:** não consultados devido à falha de autenticação.',
         ].join('\n'),
         allowedMentions: { parse: [] },
       });
       return;
     }
 
-    const [subscriptionsResult, plansResult] = await Promise.allSettled([
+    const [subscriptionsResult] = await Promise.allSettled([
       queryEndpoint(
         '/v2/subscriptions',
         () => livepixAuthService.listSubscriptions({ page: 1, limit: 10 }),
         validateSubscriptions,
-      ),
-      queryEndpoint(
-        '/v2/subscriptions/plans',
-        () => livepixAuthService.listSubscriptionPlans({ page: 1, limit: 10 }),
-        validatePlans,
       ),
     ]);
 
     const lines = [
       '**Autenticação:** ✅ Token obtido.',
       formatEndpointResult('Assinaturas', subscriptionsResult),
-      formatEndpointResult('Planos', plansResult),
       '*As quantidades abrangem somente a primeira página (até 10 itens), não o total da conta.*',
     ];
 
     if (subscriptionsResult.status === 'fulfilled') {
-      lines.splice(3, 0, formatStatusCounts(subscriptionsResult.value));
+      lines.splice(2, 0, formatStatusCounts(subscriptionsResult.value));
     }
 
     await interaction.editReply({

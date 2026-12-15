@@ -1,7 +1,6 @@
 jest.mock('../src/services/livepixAuthService', () => ({
   getAccessToken: jest.fn(),
   listSubscriptions: jest.fn(),
-  listSubscriptionPlans: jest.fn(),
   listSubscriptionTransactions: jest.fn(),
   getEndpointCooldown: jest.fn(),
 }));
@@ -32,7 +31,6 @@ describe('/livepix-consultas command', () => {
     jest.clearAllMocks();
     livepixAuthService.getAccessToken.mockResolvedValue('private-access-token');
     livepixAuthService.listSubscriptions.mockResolvedValue([]);
-    livepixAuthService.listSubscriptionPlans.mockResolvedValue([]);
     livepixAuthService.getEndpointCooldown.mockReturnValue(null);
   });
 
@@ -56,19 +54,14 @@ describe('/livepix-consultas command', () => {
     });
     expect(livepixAuthService.getAccessToken).not.toHaveBeenCalled();
     expect(livepixAuthService.listSubscriptions).not.toHaveBeenCalled();
-    expect(livepixAuthService.listSubscriptionPlans).not.toHaveBeenCalled();
   });
 
-  test('consulta somente a primeira página de assinaturas e planos e exibe contagens seguras', async () => {
+  test('consulta somente a primeira página de assinaturas e exibe contagens seguras', async () => {
     livepixAuthService.listSubscriptions.mockResolvedValue([
       { id: 'sub-1', subscriber: 'private-subscriber-name', status: 'active' },
       { id: 'sub-2', subscriber: 'another-private-name', status: 'active' },
       { id: 'sub-3', subscriber: 'private-subscriber-name', status: 'pending' },
       { id: 'sub-4', subscriber: 'private-subscriber-name', status: 'cancelled' },
-    ]);
-    livepixAuthService.listSubscriptionPlans.mockResolvedValue([
-      { id: 'plan-1', name: 'Private Plan Name', description: 'Private plan details' },
-      { id: 'plan-2', name: 'Another Plan', description: 'Private plan details' },
     ]);
     const interaction = createInteraction();
 
@@ -77,18 +70,15 @@ describe('/livepix-consultas command', () => {
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
     expect(livepixAuthService.getAccessToken).toHaveBeenCalledTimes(1);
     expect(livepixAuthService.listSubscriptions).toHaveBeenCalledWith({ page: 1, limit: 10 });
-    expect(livepixAuthService.listSubscriptionPlans).toHaveBeenCalledWith({ page: 1, limit: 10 });
     expect(livepixAuthService.listSubscriptionTransactions).not.toHaveBeenCalled();
     const reply = getReplyContent(interaction);
     expect(reply).toContain('**Autenticação:** ✅ Token obtido.');
     expect(reply).toContain('**Assinaturas:** ✅ 4 itens na página');
-    expect(reply).toContain('**Planos:** ✅ 2 itens na página');
     expect(reply).toContain('ativas 2 · pendentes 1 · canceladas 1');
+    expect(reply).not.toContain('Planos');
     expect(reply).toContain('somente a primeira página');
     expect(reply).not.toContain('private-access-token');
     expect(reply).not.toContain('private-subscriber-name');
-    expect(reply).not.toContain('Private Plan Name');
-    expect(reply).not.toContain('Private plan details');
   });
 
   test.each([
@@ -182,55 +172,31 @@ describe('/livepix-consultas command', () => {
     );
   });
 
-  test('exibe falha das assinaturas sem ocultar o sucesso dos planos', async () => {
+  test('exibe falha das assinaturas sem expor o corpo da resposta', async () => {
     livepixAuthService.listSubscriptions.mockRejectedValue(
       Object.assign(new Error('private response body'), { code: 'FORBIDDEN' }),
     );
-    livepixAuthService.listSubscriptionPlans.mockResolvedValue([{ id: 'plan-1', name: 'Plan' }]);
     const interaction = createInteraction();
 
     await command.execute(interaction);
 
     const reply = getReplyContent(interaction);
     expect(reply).toContain('**Assinaturas:** ❌ Falha — HTTP 403: acesso proibido pela LivePix.');
-    expect(reply).toContain('**Planos:** ✅ 1 item na página');
     expect(reply).not.toContain('private response body');
   });
 
-  test('exibe falha dos planos sem ocultar o sucesso das assinaturas', async () => {
-    livepixAuthService.listSubscriptions.mockResolvedValue([
-      { id: 'sub-1', status: 'active' },
-    ]);
-    livepixAuthService.listSubscriptionPlans.mockRejectedValue(
-      Object.assign(new Error('private upstream body'), { code: 'REQUEST_TIMEOUT' }),
-    );
-    const interaction = createInteraction();
-
-    await command.execute(interaction);
-
-    const reply = getReplyContent(interaction);
-    expect(reply).toContain('**Assinaturas:** ✅ 1 item na página');
-    expect(reply).toContain('**Planos:** ❌ Falha — Tempo limite excedido');
-    expect(reply).not.toContain('private upstream body');
-  });
-
-  test('informa cooldown por endpoint, mostra reset e não chama endpoint bloqueado', async () => {
+  test('informa cooldown global, mostra reset e não chama endpoints bloqueados', async () => {
     const resetAt = Date.now() + 60_000;
-    livepixAuthService.getEndpointCooldown.mockImplementation((endpoint) =>
-      endpoint === '/v2/subscriptions' ? resetAt : null,
-    );
-    livepixAuthService.listSubscriptionPlans.mockResolvedValue([{ id: 'plan-1', name: 'Plan' }]);
+    livepixAuthService.getEndpointCooldown.mockReturnValue(resetAt);
     const interaction = createInteraction();
 
     await command.execute(interaction);
 
     const reply = getReplyContent(interaction);
-    expect(reply).toContain(
-      `**Assinaturas:** ❌ Falha — HTTP 429: limite de requisições atingido. Consulta disponível após <t:${Math.floor(resetAt / 1000)}:F>.`,
-    );
-    expect(reply).toContain('**Planos:** ✅ 1 item na página');
+    const cooldownMessage =
+      `❌ Falha — HTTP 429: limite de requisições atingido. Consulta disponível após <t:${Math.floor(resetAt / 1000)}:F>.`;
+    expect(reply).toContain(`**Assinaturas:** ${cooldownMessage}`);
     expect(livepixAuthService.listSubscriptions).not.toHaveBeenCalled();
-    expect(livepixAuthService.listSubscriptionPlans).toHaveBeenCalledTimes(1);
   });
 
   test('mostra o horário de reset recebido no erro de rate limit', async () => {
@@ -261,16 +227,13 @@ describe('/livepix-consultas command', () => {
     const reply = getReplyContent(interaction);
     expect(reply).toContain('**Autenticação:** ❌ Falha — HTTP 401: autenticação LivePix recusada.');
     expect(reply).toContain('**Assinaturas:** não consultadas');
-    expect(reply).toContain('**Planos:** não consultados');
     expect(livepixAuthService.listSubscriptions).not.toHaveBeenCalled();
-    expect(livepixAuthService.listSubscriptionPlans).not.toHaveBeenCalled();
     expect(reply).not.toContain('client-secret');
     expect(reply).not.toContain('private-token');
   });
 
   test('trata respostas incompletas ou malformadas como falha segura por endpoint', async () => {
     livepixAuthService.listSubscriptions.mockResolvedValue({ data: [] });
-    livepixAuthService.listSubscriptionPlans.mockResolvedValue([{}]);
     const interaction = createInteraction();
 
     await command.execute(interaction);
@@ -278,9 +241,6 @@ describe('/livepix-consultas command', () => {
     const reply = getReplyContent(interaction);
     expect(reply).toContain(
       '**Assinaturas:** ❌ Falha — A validação adicional do comando rejeitou a resposta de assinaturas.',
-    );
-    expect(reply).toContain(
-      '**Planos:** ❌ Falha — A validação adicional do comando rejeitou a resposta de planos.',
     );
     expect(reply).not.toContain('[object Object]');
   });

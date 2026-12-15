@@ -52,7 +52,7 @@ describe('livepixAuthService', () => {
   test('envia múltiplos escopos OAuth separados por espaços', async () => {
     const { service, livepixApiService } = createService({
       config: {
-        livepixOauthScopes: ['account:read', 'subscriptions:read', 'subscription-plans:read'],
+        livepixOauthScopes: ['account:read', 'subscriptions:read'],
       },
     });
 
@@ -61,7 +61,7 @@ describe('livepixAuthService', () => {
     expect(livepixApiService.exchangeClientCredentialsToken).toHaveBeenCalledWith({
       clientId: 'livepix-client-id',
       clientSecret: 'livepix-client-secret',
-      scope: 'account:read subscriptions:read subscription-plans:read',
+      scope: 'account:read subscriptions:read',
     });
   });
 
@@ -211,7 +211,6 @@ describe('livepixAuthService', () => {
       listSubscriptions: jest.fn().mockResolvedValue([]),
       getSubscription: jest.fn().mockResolvedValue({ id: 'subscription-1' }),
       listSubscriptionTransactions: jest.fn().mockResolvedValue([]),
-      listSubscriptionPlans: jest.fn().mockResolvedValue([]),
     };
     const { service } = createService({ livepixApiService });
     const options = { page: 2, limit: 10 };
@@ -219,7 +218,6 @@ describe('livepixAuthService', () => {
     await service.listSubscriptions(options);
     await service.getSubscription('subscription-1');
     await service.listSubscriptionTransactions('subscription-1', options);
-    await service.listSubscriptionPlans(options);
 
     expect(livepixApiService.listSubscriptions).toHaveBeenCalledWith('access-token-1', options);
     expect(livepixApiService.getSubscription).toHaveBeenCalledWith('access-token-1', 'subscription-1');
@@ -228,7 +226,6 @@ describe('livepixAuthService', () => {
       'subscription-1',
       options,
     );
-    expect(livepixApiService.listSubscriptionPlans).toHaveBeenCalledWith('access-token-1', options);
     expect(livepixApiService.exchangeClientCredentialsToken).toHaveBeenCalledTimes(1);
   });
 
