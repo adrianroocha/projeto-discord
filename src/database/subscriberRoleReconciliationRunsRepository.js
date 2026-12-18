@@ -1,4 +1,5 @@
 const { getDatabase } = require('./sqliteClient');
+const { getTimestampMsRetentionBounds } = require('./timestampMsRetentionBounds');
 
 function toNonEmptyString(value, fieldName) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -34,6 +35,25 @@ function toNonNegativeInteger(value, fieldName) {
     throw new Error(`Campo inválido: ${fieldName} deve ser inteiro não negativo.`);
   }
   return parsed;
+}
+
+function deleteOlderThan(cutoffMs) {
+  if (!Number.isSafeInteger(cutoffMs) || cutoffMs < 0) {
+    throw new Error('Campo inválido: cutoffMs deve ser timestamp seguro em milissegundos.');
+  }
+
+  const timestampBounds = getTimestampMsRetentionBounds();
+  const db = getDatabase();
+  const result = db
+    .prepare(
+      `DELETE FROM subscriber_role_reconciliation_runs
+       WHERE typeof(started_at_ms) = 'integer'
+         AND started_at_ms BETWEEN ? AND ?
+         AND started_at_ms < ?`,
+    )
+    .run(timestampBounds.minMs, timestampBounds.maxMs, cutoffMs);
+
+  return Number(result && result.changes) || 0;
 }
 
 function registerStarted(entry) {
@@ -133,4 +153,5 @@ module.exports = {
   registerFinished,
   findLatest,
   countAll,
+  deleteOlderThan,
 };

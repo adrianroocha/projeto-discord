@@ -1,4 +1,5 @@
 const { getDatabase } = require('./sqliteClient');
+const { getTimestampMsRetentionBounds } = require('./timestampMsRetentionBounds');
 
 function toNonEmptyString(value, fieldName) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -25,6 +26,13 @@ function toTimestampMs(value, fieldName) {
     throw new Error(`Campo inválido: ${fieldName} deve ser timestamp em milissegundos.`);
   }
   return Math.trunc(parsed);
+}
+
+function toCutoffMs(value, fieldName) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Campo inválido: ${fieldName} deve ser timestamp seguro em milissegundos.`);
+  }
+  return value;
 }
 
 function register(entry) {
@@ -78,6 +86,62 @@ function register(entry) {
   ).get(insertResult.lastInsertRowid);
 }
 
+function deleteExpired(unchangedCutoffMs, relevantCutoffMs) {
+  const unchangedCutoff = toCutoffMs(unchangedCutoffMs, 'unchangedCutoffMs');
+  const relevantCutoff = toCutoffMs(relevantCutoffMs, 'relevantCutoffMs');
+  if (relevantCutoff > unchangedCutoff) {
+    throw new Error('Campo inválido: relevantCutoffMs deve ser anterior a unchangedCutoffMs.');
+  }
+
+  const timestampBounds = getTimestampMsRetentionBounds();
+  const db = getDatabase();
+  const result = db
+    .prepare(
+      `DELETE FROM subscriber_role_sync_audit
+       WHERE typeof(created_at_ms) = 'integer'
+         AND created_at_ms BETWEEN ? AND ?
+         AND (
+           (
+             created_at_ms < ?
+             AND action = 'already_correct'
+             AND result IN ('already_absent', 'already_present')
+           )
+           OR (
+             created_at_ms < ?
+             AND (
+               (action = 'role_added' AND result = 'role_added')
+               OR (action = 'role_removed' AND result = 'role_removed')
+               OR (
+                 action = 'not_altered'
+                 AND result IN (
+                   'eligibility_unavailable',
+                   'eligibility_error',
+                   'invalid_discord_id',
+                   'guild_not_found',
+                   'role_not_found',
+                   'member_not_found',
+                   'removal_blocked_discovery_incomplete',
+                   'missing_manage_roles',
+                   'role_not_editable',
+                   'hierarchy_error',
+                   'member_not_manageable',
+                   'discord_api_error'
+                 )
+               )
+             )
+           )
+         )`,
+    )
+    .run(
+      timestampBounds.minMs,
+      timestampBounds.maxMs,
+      unchangedCutoff,
+      relevantCutoff,
+    );
+
+  return Number(result && result.changes) || 0;
+}
+
 function countAll() {
   const db = getDatabase();
   return db.prepare('SELECT COUNT(1) AS count FROM subscriber_role_sync_audit').get().count;
@@ -99,6 +163,7 @@ function findLatest() {
 
 module.exports = {
   register,
+  deleteExpired,
   countAll,
   findLatest,
 };
