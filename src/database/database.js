@@ -448,129 +448,78 @@ async function initDatabase() {
     console.error('Cleanup migration warning:', err && err.message);
   }
 
-  const indexInfo = db.prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_lobbies_lobby_number'").get();
-  if (indexInfo && indexInfo.c === 0) {
-    try {
-      db.exec('CREATE UNIQUE INDEX idx_lobbies_lobby_number ON lobbies(lobby_number)');
-    } catch (err) {
-      console.error('Erro ao criar índice de lobby_number:', err && err.message);
+  const ensureIndex = (indexName, createSql) => {
+    const indexInfo = db
+      .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name = ?")
+      .get(indexName);
+    if (!indexInfo || indexInfo.c !== 0) {
+      return;
     }
-  }
 
-  const manualSubIndexByDiscord = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_manual_sub_grants_discord_id'")
-    .get();
-  if (manualSubIndexByDiscord && manualSubIndexByDiscord.c === 0) {
-    db.exec('CREATE INDEX idx_manual_sub_grants_discord_id ON manual_sub_grants(discord_id)');
-  }
+    try {
+      db.exec(createSql);
+    } catch (error) {
+      const errorCode =
+        typeof error?.code === 'string' && error.code.trim()
+          ? error.code.trim()
+          : 'INDEX_CREATE_FAILED';
+      console.warn(`Database migration warning: index creation failed name=${indexName} code=${errorCode}`);
+      if (errorCode !== 'SQLITE_FULL') {
+        throw error;
+      }
+    }
+  };
 
-  const manualSubIndexByActive = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_manual_sub_grants_active_lookup'")
-    .get();
-  if (manualSubIndexByActive && manualSubIndexByActive.c === 0) {
-    db.exec(
-      'CREATE INDEX idx_manual_sub_grants_active_lookup ON manual_sub_grants(discord_id, revoked_at_ms, expires_at_ms, granted_at_ms)',
-    );
-  }
-
-  const kickSubByKickUser = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_kick_subscriptions_kick_user_id'")
-    .get();
-  if (kickSubByKickUser && kickSubByKickUser.c === 0) {
-    db.exec('CREATE INDEX idx_kick_subscriptions_kick_user_id ON kick_subscriptions(kick_user_id)');
-  }
-
-  const kickSubByExpires = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_kick_subscriptions_expires_at_ms'")
-    .get();
-  if (kickSubByExpires && kickSubByExpires.c === 0) {
-    db.exec('CREATE INDEX idx_kick_subscriptions_expires_at_ms ON kick_subscriptions(expires_at_ms)');
-  }
-
-  const kickSubByBroadcaster = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_kick_subscriptions_broadcaster_user_id'")
-    .get();
-  if (kickSubByBroadcaster && kickSubByBroadcaster.c === 0) {
-    db.exec(
-      'CREATE INDEX idx_kick_subscriptions_broadcaster_user_id ON kick_subscriptions(broadcaster_user_id)',
-    );
-  }
-
-  const reconciliationRunsByStartedAt = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_sub_role_reconciliation_runs_started_at_ms'")
-    .get();
-  if (reconciliationRunsByStartedAt && reconciliationRunsByStartedAt.c === 0) {
-    db.exec(
-      'CREATE INDEX idx_sub_role_reconciliation_runs_started_at_ms ON subscriber_role_reconciliation_runs(started_at_ms)',
-    );
-  }
-
-  const reconciliationRunsByStatus = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_sub_role_reconciliation_runs_status'")
-    .get();
-  if (reconciliationRunsByStatus && reconciliationRunsByStatus.c === 0) {
-    db.exec(
-      'CREATE INDEX idx_sub_role_reconciliation_runs_status ON subscriber_role_reconciliation_runs(status)',
-    );
-  }
-
-  const queueSnapshotsByDiscord = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_queue_priority_snapshots_discord_id'")
-    .get();
-  if (queueSnapshotsByDiscord && queueSnapshotsByDiscord.c === 0) {
-    db.exec('CREATE INDEX idx_queue_priority_snapshots_discord_id ON queue_priority_snapshots(discord_id)');
-  }
-
-  const queueEntriesQueueOrderUnique = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_queue_entries_queue_order_key_unique'")
-    .get();
-  if (queueEntriesQueueOrderUnique && queueEntriesQueueOrderUnique.c === 0) {
-    db.exec(
-      'CREATE UNIQUE INDEX idx_queue_entries_queue_order_key_unique ON queue_entries(queue_order_key) WHERE queue_order_key IS NOT NULL',
-    );
-  }
-
-  const backupRunsByCreatedAt = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_app_sqlite_backup_runs_created_at_ms'")
-    .get();
-  if (backupRunsByCreatedAt && backupRunsByCreatedAt.c === 0) {
-    db.exec('CREATE INDEX idx_app_sqlite_backup_runs_created_at_ms ON app_sqlite_backup_runs(created_at_ms DESC)');
-  }
-
-  const backupRunsByResult = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_app_sqlite_backup_runs_result'")
-    .get();
-  if (backupRunsByResult && backupRunsByResult.c === 0) {
-    db.exec('CREATE INDEX idx_app_sqlite_backup_runs_result ON app_sqlite_backup_runs(result)');
-  }
-
-  const adminAuditInteractionUnique = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='uniq_admin_command_audit_interaction_id'")
-    .get();
-  if (adminAuditInteractionUnique && adminAuditInteractionUnique.c === 0) {
-    db.exec('CREATE UNIQUE INDEX uniq_admin_command_audit_interaction_id ON admin_command_audit_logs(interaction_id)');
-  }
-
-  const adminAuditByActor = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_admin_command_audit_actor_discord_id'")
-    .get();
-  if (adminAuditByActor && adminAuditByActor.c === 0) {
-    db.exec('CREATE INDEX idx_admin_command_audit_actor_discord_id ON admin_command_audit_logs(actor_discord_id)');
-  }
-
-  const adminAuditByCommand = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_admin_command_audit_command_name'")
-    .get();
-  if (adminAuditByCommand && adminAuditByCommand.c === 0) {
-    db.exec('CREATE INDEX idx_admin_command_audit_command_name ON admin_command_audit_logs(command_name)');
-  }
-
-  const adminAuditByStartedAt = db
-    .prepare("SELECT COUNT(1) AS c FROM sqlite_master WHERE type='index' AND name='idx_admin_command_audit_started_at_ms'")
-    .get();
-  if (adminAuditByStartedAt && adminAuditByStartedAt.c === 0) {
-    db.exec('CREATE INDEX idx_admin_command_audit_started_at_ms ON admin_command_audit_logs(started_at_ms DESC)');
-  }
+  ensureIndex('idx_lobbies_lobby_number', 'CREATE UNIQUE INDEX idx_lobbies_lobby_number ON lobbies(lobby_number)');
+  ensureIndex('idx_manual_sub_grants_discord_id', 'CREATE INDEX idx_manual_sub_grants_discord_id ON manual_sub_grants(discord_id)');
+  ensureIndex(
+    'idx_manual_sub_grants_active_lookup',
+    'CREATE INDEX idx_manual_sub_grants_active_lookup ON manual_sub_grants(discord_id, revoked_at_ms, expires_at_ms, granted_at_ms)',
+  );
+  ensureIndex('idx_kick_subscriptions_kick_user_id', 'CREATE INDEX idx_kick_subscriptions_kick_user_id ON kick_subscriptions(kick_user_id)');
+  ensureIndex('idx_kick_subscriptions_expires_at_ms', 'CREATE INDEX idx_kick_subscriptions_expires_at_ms ON kick_subscriptions(expires_at_ms)');
+  ensureIndex(
+    'idx_kick_subscriptions_broadcaster_user_id',
+    'CREATE INDEX idx_kick_subscriptions_broadcaster_user_id ON kick_subscriptions(broadcaster_user_id)',
+  );
+  ensureIndex(
+    'idx_sub_role_reconciliation_runs_started_at_ms',
+    'CREATE INDEX idx_sub_role_reconciliation_runs_started_at_ms ON subscriber_role_reconciliation_runs(started_at_ms)',
+  );
+  ensureIndex(
+    'idx_subscriber_role_sync_audit_created_at_ms',
+    'CREATE INDEX idx_subscriber_role_sync_audit_created_at_ms ON subscriber_role_sync_audit(created_at_ms)',
+  );
+  ensureIndex(
+    'idx_sub_role_reconciliation_runs_status',
+    'CREATE INDEX idx_sub_role_reconciliation_runs_status ON subscriber_role_reconciliation_runs(status)',
+  );
+  ensureIndex(
+    'idx_queue_priority_snapshots_discord_id',
+    'CREATE INDEX idx_queue_priority_snapshots_discord_id ON queue_priority_snapshots(discord_id)',
+  );
+  ensureIndex(
+    'idx_queue_entries_queue_order_key_unique',
+    'CREATE UNIQUE INDEX idx_queue_entries_queue_order_key_unique ON queue_entries(queue_order_key) WHERE queue_order_key IS NOT NULL',
+  );
+  ensureIndex(
+    'idx_app_sqlite_backup_runs_created_at_ms',
+    'CREATE INDEX idx_app_sqlite_backup_runs_created_at_ms ON app_sqlite_backup_runs(created_at_ms DESC)',
+  );
+  ensureIndex('idx_app_sqlite_backup_runs_result', 'CREATE INDEX idx_app_sqlite_backup_runs_result ON app_sqlite_backup_runs(result)');
+  ensureIndex(
+    'uniq_admin_command_audit_interaction_id',
+    'CREATE UNIQUE INDEX uniq_admin_command_audit_interaction_id ON admin_command_audit_logs(interaction_id)',
+  );
+  ensureIndex(
+    'idx_admin_command_audit_actor_discord_id',
+    'CREATE INDEX idx_admin_command_audit_actor_discord_id ON admin_command_audit_logs(actor_discord_id)',
+  );
+  ensureIndex('idx_admin_command_audit_command_name', 'CREATE INDEX idx_admin_command_audit_command_name ON admin_command_audit_logs(command_name)');
+  ensureIndex(
+    'idx_admin_command_audit_started_at_ms',
+    'CREATE INDEX idx_admin_command_audit_started_at_ms ON admin_command_audit_logs(started_at_ms DESC)',
+  );
 
 }
 

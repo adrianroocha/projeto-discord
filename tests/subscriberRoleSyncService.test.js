@@ -222,27 +222,32 @@ describe('subscriberRoleSyncService', () => {
     );
   });
 
-  test('auditoria de nenhuma alteração', async () => {
+  test.each([
+    ['already_absent', false],
+    ['already_present', true],
+  ])('não registra auditoria individual para %s', async (resultCode, eligible) => {
     const auditRepository = { register: jest.fn() };
     const { service } = createService({
+      subscriberEligibilityService: {
+        getEligibility: jest.fn(() => ({
+          eligible,
+          sources: { kick: { active: false }, manual: { active: false } },
+        })),
+      },
       subscriberRoleService: {
-        ensureRoleState: jest.fn(async () => ({ result: 'already_present', roleName: 'sub' })),
+        ensureRoleState: jest.fn(async () => ({ result: resultCode, roleName: 'sub' })),
       },
       subscriberRoleSyncAuditRepository: auditRepository,
     });
 
-    await service.syncUser('user-9', {
-      client: {},
-      triggeredByDiscordId: 'admin-3',
-      triggerType: 'command_sub_sync',
-      reason: 'Sem mudança',
-    });
+    const result = await service.syncUser('user-9', { client: {} });
 
-    expect(auditRepository.register).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'already_correct',
-      }),
-    );
+    expect(result).toMatchObject({
+      action: 'already_correct',
+      result: resultCode,
+      auditSaved: false,
+    });
+    expect(auditRepository.register).not.toHaveBeenCalled();
   });
 
   test('falha da auditoria não desfaz alteração de cargo', async () => {
