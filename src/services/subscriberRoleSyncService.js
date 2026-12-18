@@ -100,6 +100,10 @@ function createSubscriberRoleSyncService(options = {}) {
       }
     }
 
+    if (response.result === 'already_absent' || response.result === 'already_present') {
+      return response;
+    }
+
     try {
       auditRepository.register({
         discordId: targetDiscordId,

@@ -289,6 +289,40 @@ describe('admin audit retention policy', () => {
     expect(logger.warn).toHaveBeenCalledWith('Admin audit retention failed code=ADMIN_AUDIT_RETENTION_FAILED');
   });
 
+  test('falha na retenção SUB não impede o início nem as outras limpezas', async () => {
+    const adminDeleteOlderThan = jest.fn(() => 0);
+    const deleteExpired = jest.fn(() => {
+      throw new Error('database busy');
+    });
+    const deleteRunsOlderThan = jest.fn(() => 2);
+    const logger = { info: jest.fn(), warn: jest.fn() };
+    const schedulerFactory = require('../src/services/adminAuditRetentionScheduler').createAdminAuditRetentionScheduler;
+    const scheduler = schedulerFactory({
+      config: {
+        adminAuditRetentionDays: 30,
+        nodeEnv: 'test',
+      },
+      lifecycleService: { isShuttingDown: jest.fn().mockReturnValue(false) },
+      adminCommandAuditLogsRepository: { deleteOlderThan: adminDeleteOlderThan },
+      subscriberRoleSyncAuditRepository: { deleteExpired },
+      subscriberRoleReconciliationRunsRepository: {
+        deleteOlderThan: deleteRunsOlderThan,
+      },
+      logger,
+      now: () => Date.UTC(2026, 7, 9, 12, 0, 0),
+    });
+
+    const result = await scheduler.start();
+
+    expect(result.started).toBe(true);
+    expect(adminDeleteOlderThan).toHaveBeenCalledTimes(1);
+    expect(deleteExpired).toHaveBeenCalledTimes(1);
+    expect(deleteRunsOlderThan).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Subscriber audit retention failed code=SUBSCRIBER_AUDIT_RETENTION_FAILED',
+    );
+  });
+
   test('scheduler limpa novamente a cada 24h no máximo uma vez por ciclo', async () => {
     const deleteOlderThan = jest.fn(() => 0);
     const schedulerFactory = require('../src/services/adminAuditRetentionScheduler').createAdminAuditRetentionScheduler;

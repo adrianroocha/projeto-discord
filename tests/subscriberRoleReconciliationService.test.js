@@ -187,6 +187,41 @@ describe('subscriberRoleReconciliationService', () => {
     expect(result.failed).toBe(0);
   });
 
+  test('agrega os dois resultados sem alteração sem depender de auditorias individuais', async () => {
+    const runsRepository = {
+      registerStarted: jest.fn(() => 42),
+      registerFinished: jest.fn(),
+    };
+    const { service } = createService({
+      kickAccountsRepository: {
+        listDistinctDiscordIds: jest.fn(() => ['already-absent', 'already-present']),
+      },
+      manualSubGrantsRepository: { listDistinctDiscordIds: jest.fn(() => []) },
+      subscriberRoleSyncService: {
+        syncUser: jest
+          .fn()
+          .mockResolvedValueOnce({ action: 'already_correct', result: 'already_absent' })
+          .mockResolvedValueOnce({ action: 'already_correct', result: 'already_present' }),
+      },
+      subscriberRoleReconciliationRunsRepository: runsRepository,
+    });
+
+    const result = await service.reconcileAll({
+      client: createClientWithSubRoleMembers([]),
+      triggerType: 'scheduler_sub_reconcile',
+    });
+
+    expect(result.alreadyCorrect).toBe(2);
+    expect(result.processed).toBe(2);
+    expect(runsRepository.registerFinished).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 42,
+        alreadyCorrect: 2,
+        status: 'completed',
+      }),
+    );
+  });
+
   test('erro de discord em um usuário não interrompe os demais', async () => {
     const syncUser = jest
       .fn()
