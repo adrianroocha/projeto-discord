@@ -17,8 +17,9 @@ Variáveis opcionais:
 - `SQLITE_BACKUP_DIRECTORY` (padrão `./backups`)
 - `SQLITE_BACKUP_TIME` (padrão `08:15`, formato `HH:MM`)
 - `SQLITE_BACKUP_TIMEZONE` (padrão `America/Sao_Paulo`)
-- `SQLITE_BACKUP_RETENTION_DAYS` (padrão `7`)
+- `SQLITE_BACKUP_RETENTION_COUNT` (padrão `2`, mínimo `2`, máximo `365`)
 - `SQLITE_BACKUP_STARTUP_DELAY_SECONDS` (padrão `60`)
+- Valor não inteiro ou fora do intervalo para `SQLITE_BACKUP_RETENTION_COUNT` impede a inicialização com erro de configuração explícito.
 
 ## Estratégia de backup consistente
 
@@ -41,10 +42,13 @@ Variáveis opcionais:
 ## Retenção
 
 - Atua apenas dentro de `SQLITE_BACKUP_DIRECTORY` resolvido.
-- Remove apenas arquivos com padrão `database-YYYY-MM-DD_HH-mm-ss.sqlite`.
+- Mantém os dois backups normais mais recentes por timestamp no nome; a quantidade pode ser alterada com `SQLITE_BACKUP_RETENTION_COUNT` (nunca abaixo de dois).
+- A limpeza somente ocorre após um novo backup ser criado e validado com sucesso; falhas de listagem ou validação impedem exclusões.
+- Se qualquer backup candidato estiver corrompido ou não puder ser validado, toda a limpeza é abortada; corrija/remova o arquivo manualmente após diagnóstico autorizado.
+- Remove apenas arquivos com nome e timestamp válidos no padrão `database-YYYY-MM-DD_HH-mm-ss.sqlite`.
 - Não remove recursivamente.
 - Não remove `DATABASE_PATH`.
-- Arquivos não relacionados são preservados.
+- Arquivos não relacionados, nomes inválidos e arquivos `pre-restore-*` são preservados.
 - Falha de retenção não invalida backup já concluído.
 
 ## Auditoria

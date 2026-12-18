@@ -275,7 +275,7 @@ async function doUpdatePanel(client, options = {}) {
 }
 
 async function updatePanel(client, options = {}) {
-  panelUpdatePromise = panelUpdatePromise
+  const currentUpdatePromise = panelUpdatePromise
     .then(() => doUpdatePanel(client, options))
     .catch((error) => {
       if (error?.code === CHANNEL_ACCESS_DENIED_CODE) {
@@ -285,7 +285,8 @@ async function updatePanel(client, options = {}) {
       console.error('Erro na sequência de atualização do painel de fila:', error);
       throw error;
     });
-  return panelUpdatePromise;
+  panelUpdatePromise = currentUpdatePromise.catch(() => undefined);
+  return currentUpdatePromise;
 }
 
 function startPanelUpdater(client) {

@@ -292,11 +292,15 @@ module.exports = {
     process.env.SQLITE_BACKUP_TIMEZONE,
     'America/Sao_Paulo',
   ),
-  sqliteBackupRetentionDays: parseBoundedPositiveInteger(process.env.SQLITE_BACKUP_RETENTION_DAYS, {
-    fallback: 7,
-    min: 1,
-    max: 365,
-  }),
+  sqliteBackupRetentionCount: parseStrictBoundedPositiveInteger(
+    process.env.SQLITE_BACKUP_RETENTION_COUNT,
+    {
+      fallback: 2,
+      min: 2,
+      max: 365,
+      name: 'SQLITE_BACKUP_RETENTION_COUNT',
+    },
+  ),
   adminAuditRetentionDays: parseStrictBoundedPositiveInteger(process.env.ADMIN_AUDIT_RETENTION_DAYS, {
     fallback: 30,
     min: 1,

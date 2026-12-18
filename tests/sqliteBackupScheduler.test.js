@@ -39,8 +39,11 @@ describe('sqliteBackupScheduler', () => {
     };
 
     backupService = {
-      createBackup: jest.fn().mockResolvedValue({ success: true, result: 'ok' }),
-      cleanupRetention: jest.fn(() => ({ removedCount: 0, scannedCount: 0 })),
+      createBackup: jest.fn().mockResolvedValue({
+        success: true,
+        result: 'ok',
+        retentionResult: { success: true, removedCount: 0, scannedCount: 0 },
+      }),
       waitForOngoingBackup: jest.fn().mockResolvedValue({ waited: false, timeout: false }),
     };
 
@@ -63,7 +66,7 @@ describe('sqliteBackupScheduler', () => {
         sqliteBackupEnabled: true,
         sqliteBackupTime: '08:15',
         sqliteBackupTimezone: 'America/Sao_Paulo',
-        sqliteBackupRetentionDays: 7,
+        sqliteBackupRetentionCount: 2,
         sqliteBackupStartupDelaySeconds: 60,
         ...configOverrides,
       },

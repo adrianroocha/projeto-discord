@@ -401,6 +401,20 @@ Este documento deve ser atualizado sempre que qualquer comando slash, botão ou 
 - Efeitos na fila: nenhum nesta etapa.
 - Limitações: não sincroniza cargo diretamente; elegibilidade Kick depende de dados recebidos por webhook.
 
+## /subs-ativos
+- Nome: /subs-ativos
+- Finalidade: listar membros do servidor com elegibilidade SUB ativa e identificar as fontes ativas.
+- Quem pode usar: Administrator.
+- Onde usar: apenas no servidor configurado por GUILD_ID.
+- Parâmetros: pagina (integer, opcional, mínimo 1; padrão 1).
+- Resposta: ephemeral, com paginação por meio do parâmetro `pagina`; cada resposta respeita o limite de 2.000 caracteres.
+- Exemplo: /subs-ativos pagina:2
+- Efeitos no banco: apenas leitura; candidatos vêm dos vínculos Kick e do histórico de concessões manuais, e a elegibilidade é calculada pelo serviço central.
+- Efeitos em cargo: nenhum; cargos não são fonte de elegibilidade.
+- Efeitos na fila: nenhum.
+- Resultado: mostra nome, menção Discord e origem (Kick, Manual ou Kick + Manual), além do total de membros localizados com elegibilidade ativa.
+- Limitações: IDs elegíveis que não puderem ser localizados/carregados no servidor são omitidos e contabilizados como aviso; falhas de carregamento podem deixar a listagem incompleta.
+
 ## /sub-sync
 - Nome: /sub-sync
 - Finalidade: sincronizar manualmente o cargo SUB de um usuário com base na elegibilidade atual (Kick OU concessão manual).

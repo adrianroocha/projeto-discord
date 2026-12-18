@@ -409,6 +409,98 @@ describe('queue panel', () => {
     expect(result).toEqual({ updated: false, code: 'CHANNEL_ACCESS_DENIED' });
   });
 
+  test('updatePanel retoma após erro transitório e atualiza com os dados mais recentes', async () => {
+    const client = createMockClient();
+    const message = {
+      id: 'old-msg',
+      author: { id: 'bot-id' },
+      content: '# 🎮 Sistema de Fila',
+      edit: jest.fn()
+        .mockRejectedValueOnce(new Error('network down'))
+        .mockResolvedValue(undefined),
+    };
+    const channel = createMockChannel(client);
+    channel.messages.fetch.mockImplementation(async (arg) => (
+      typeof arg === 'string' ? message : new Map()
+    ));
+    client.channels = { fetch: jest.fn().mockResolvedValue(channel) };
+    const queueService = require('../src/services/queueService');
+    const getQueueSpy = jest.spyOn(queueService, 'getQueue')
+      .mockReturnValueOnce([
+        { username: 'Estado Desatualizado', display_name: 'Estado Desatualizado', is_subscriber: 0 },
+      ])
+      .mockReturnValue([
+        { username: 'Jogador Atualizado', display_name: 'Jogador Atualizado', is_subscriber: 0 },
+      ]);
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const firstUpdate = queueMessageService.updatePanel(client);
+
+      await expect(firstUpdate).rejects.toThrow('network down');
+      await expect(queueMessageService.updatePanel(client)).resolves.toEqual({ updated: true });
+
+      expect(message.edit).toHaveBeenCalledTimes(2);
+      expect(message.edit.mock.calls[0][0].content).toContain('Estado Desatualizado');
+      expect(message.edit.mock.calls[1][0].content).toContain('Jogador Atualizado');
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Erro na sequência de atualização do painel de fila:',
+        expect.objectContaining({ message: 'network down' }),
+      );
+    } finally {
+      getQueueSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  test('updatePanel serializa chamadas simultâneas sem perder ou duplicar atualizações', async () => {
+    const client = createMockClient();
+    let releaseFirstEdit;
+    let releaseSecondEdit;
+    let markFirstEditStarted;
+    let markSecondEditStarted;
+    const firstEditStarted = new Promise((resolve) => { markFirstEditStarted = resolve; });
+    const secondEditStarted = new Promise((resolve) => { markSecondEditStarted = resolve; });
+    const firstEdit = new Promise((resolve) => { releaseFirstEdit = resolve; });
+    const secondEdit = new Promise((resolve) => { releaseSecondEdit = resolve; });
+    const message = {
+      id: 'old-msg',
+      author: { id: 'bot-id' },
+      content: '# 🎮 Sistema de Fila',
+      edit: jest.fn()
+        .mockImplementationOnce(() => {
+          markFirstEditStarted();
+          return firstEdit;
+        })
+        .mockImplementationOnce(() => {
+          markSecondEditStarted();
+          return secondEdit;
+        }),
+    };
+    const channel = createMockChannel(client);
+    channel.messages.fetch.mockImplementation(async (arg) => (
+      typeof arg === 'string' ? message : new Map()
+    ));
+    client.channels = { fetch: jest.fn().mockResolvedValue(channel) };
+
+    const firstUpdate = queueMessageService.updatePanel(client);
+    await firstEditStarted;
+    const secondUpdate = queueMessageService.updatePanel(client);
+
+    expect(message.edit).toHaveBeenCalledTimes(1);
+
+    releaseFirstEdit();
+    await secondEditStarted;
+    expect(message.edit).toHaveBeenCalledTimes(2);
+
+    releaseSecondEdit();
+    await expect(Promise.all([firstUpdate, secondUpdate])).resolves.toEqual([
+      { updated: true },
+      { updated: true },
+    ]);
+    expect(message.edit).toHaveBeenCalledTimes(2);
+  });
+
   test('estado shutting_down não recria painel', async () => {
     const client = { user: { id: 'bot-id' }, queuePanelMessageId: 'old-msg' };
     const channel = createMockChannel(client);

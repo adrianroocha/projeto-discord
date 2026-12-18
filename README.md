@@ -100,7 +100,7 @@ SQLITE_BACKUP_ENABLED=true
 SQLITE_BACKUP_DIRECTORY=./backups
 SQLITE_BACKUP_TIME=08:15
 SQLITE_BACKUP_TIMEZONE=America/Sao_Paulo
-SQLITE_BACKUP_RETENTION_DAYS=7
+SQLITE_BACKUP_RETENTION_COUNT=2
 SQLITE_BACKUP_STARTUP_DELAY_SECONDS=60
 
 # Kick HTTP Hardening
@@ -121,7 +121,7 @@ KICK_HTTP_MAX_URL_LENGTH=8192
 - Backups SQLite usam API de backup consistente do próprio SQLite (via `better-sqlite3`) e não fazem cópia insegura de arquivo aberto.
 - O scheduler de backup diário roda em timezone IANA real (`SQLITE_BACKUP_TIMEZONE`), independente do timezone local do host.
 - O backup padrão executa às 08:15 em `America/Sao_Paulo`, após o fechamento padrão da fila às 08:00.
-- A retenção padrão remove backups antigos após 7 dias e preserva apenas arquivos do padrão do projeto.
+- A retenção padrão mantém os dois backups normais mais recentes; somente é aplicada após a criação e validação bem-sucedidas de um novo backup.
 - Limites HTTP da Kick (`KICK_HTTP_MAX_BODY_BYTES`, `KICK_HTTP_BODY_TIMEOUT_MS`, `KICK_HTTP_MAX_URL_LENGTH`) são opcionais e usam fallback seguro para os padrões quando ausentes, inválidos ou fora dos limites aceitos.
 
 ## Railway
@@ -170,7 +170,7 @@ BOT_OPERATOR_ROLE_IDS=
 SQLITE_BACKUP_ENABLED=true
 SQLITE_BACKUP_TIME=08:15
 SQLITE_BACKUP_TIMEZONE=America/Sao_Paulo
-SQLITE_BACKUP_RETENTION_DAYS=7
+SQLITE_BACKUP_RETENTION_COUNT=2
 SQLITE_BACKUP_STARTUP_DELAY_SECONDS=60
 
 # HTTP Kick hardening
@@ -232,6 +232,7 @@ Documentação detalhada e mandatória de comandos slash e botões: [DISCORD_COM
 - `/lobby-remove` - remove administrativamente um jogador ausente de uma lobby em formação sem retorná-lo para a fila.
 - `/kick-events-sync` - sincroniza os event subscriptions oficiais da Kick para o webhook da aplicação e aceita `force:true` para uma ressincronização manual.
 - `/kick-webhook-status` - mostra auditoria resumida do último webhook válido recebido pela integração Kick.
+- `/subs-ativos` - lista, de forma paginada, os membros do servidor com elegibilidade SUB ativa e a origem (Kick, Manual ou ambas).
 
 ### Autorização operacional centralizada
 
@@ -476,7 +477,8 @@ O projeto já possui base funcional e suíte automatizada. A próxima expansão 
 
 ## Concessão manual de benefício SUB (etapa atual)
 
-- Comandos administrativos: `/sub-grant`, `/sub-grant-extend`, `/sub-revoke` e `/sub-status`.
+- Comandos administrativos: `/sub-grant`, `/sub-grant-extend`, `/sub-revoke`, `/sub-status` e `/subs-ativos`.
+- `/subs-ativos` é somente leitura, usa a elegibilidade central Kick OU manual e não consulta cargos, altera registros ou sincroniza cargos.
 - A concessão manual é registrada separadamente para auditoria e não representa assinatura Kick.
 - Os registros de concessão e revogação são preservados no histórico.
 - `/sub-grant`, `/sub-grant-extend` e `/sub-revoke` recalculam elegibilidade e tentam sincronizar automaticamente o cargo SUB.

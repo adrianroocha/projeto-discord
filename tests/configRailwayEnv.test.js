@@ -14,6 +14,7 @@ function loadConfig(overrides = {}) {
       key === 'KICK_HOST' ||
       key === 'DATABASE_PATH' ||
       key === 'SQLITE_BACKUP_DIRECTORY' ||
+      key === 'SQLITE_BACKUP_RETENTION_COUNT' ||
       key === 'ADMIN_AUDIT_RETENTION_DAYS' ||
       key === 'BOT_OPERATOR_ROLE_IDS' ||
       key === 'DISCORD_TOKEN' ||
@@ -73,6 +74,25 @@ describe('config Railway host/port and data paths', () => {
     expect(config.databasePath).toBe('/data/database.sqlite');
     expect(config.sqliteBackupDirectory).toBe('/data/backups');
   });
+
+  test('retenção de backups SQLite usa padrão de dois backups', () => {
+    const config = loadConfig({});
+    expect(config.sqliteBackupRetentionCount).toBe(2);
+  });
+
+  test.each(['2', '365'])('retenção de backups SQLite aceita limite válido %s', (value) => {
+    const config = loadConfig({ SQLITE_BACKUP_RETENTION_COUNT: value });
+    expect(config.sqliteBackupRetentionCount).toBe(Number(value));
+  });
+
+  test.each(['1', '0', '-1', '2.5', 'abc', '366'])(
+    'retenção de backups SQLite inválida (%s) falha a configuração',
+    (value) => {
+      expect(() => loadConfig({ SQLITE_BACKUP_RETENTION_COUNT: value })).toThrow(
+        'SQLITE_BACKUP_RETENTION_COUNT inválido.',
+      );
+    },
+  );
 
   test('retenção de auditoria administrativa usa padrão de 30 dias', () => {
     const config = loadConfig({});

@@ -24,13 +24,13 @@ async function main() {
       return;
     }
 
-    try {
-      const retention = sqliteBackupService.cleanupRetention();
+    const retention = backupResult.retentionResult;
+    if (retention && retention.success) {
       console.log(
         `Retenção aplicada. removidos=${retention.removedCount} verificados=${retention.scannedCount}`,
       );
-    } catch (retentionError) {
-      console.warn(`Aviso: retenção falhou code=${retentionError.code || 'RETENTION_FAILED'}`);
+    } else if (retention) {
+      console.warn(`Aviso: retenção falhou code=${retention.errorCode || 'RETENTION_FAILED'}`);
     }
 
     console.log(`Backup concluído: ${backupResult.fileName}`);
