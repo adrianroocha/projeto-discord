@@ -232,6 +232,7 @@ Documentação detalhada e mandatória de comandos slash e botões: [DISCORD_COM
 - `/lobby-remove` - remove administrativamente um jogador ausente de uma lobby em formação sem retorná-lo para a fila.
 - `/kick-events-sync` - sincroniza os event subscriptions oficiais da Kick para o webhook da aplicação e aceita `force:true` para uma ressincronização manual.
 - `/kick-webhook-status` - mostra auditoria resumida do último webhook válido recebido pela integração Kick.
+- `/subs-ativos` - lista, de forma paginada, os membros do servidor com elegibilidade SUB ativa e a origem (Kick, Manual ou ambas).
 
 ### Autorização operacional centralizada
 
@@ -476,7 +477,8 @@ O projeto já possui base funcional e suíte automatizada. A próxima expansão 
 
 ## Concessão manual de benefício SUB (etapa atual)
 
-- Comandos administrativos: `/sub-grant`, `/sub-grant-extend`, `/sub-revoke` e `/sub-status`.
+- Comandos administrativos: `/sub-grant`, `/sub-grant-extend`, `/sub-revoke`, `/sub-status` e `/subs-ativos`.
+- `/subs-ativos` é somente leitura, usa a elegibilidade central Kick OU manual e não consulta cargos, altera registros ou sincroniza cargos.
 - A concessão manual é registrada separadamente para auditoria e não representa assinatura Kick.
 - Os registros de concessão e revogação são preservados no histórico.
 - `/sub-grant`, `/sub-grant-extend` e `/sub-revoke` recalculam elegibilidade e tentam sincronizar automaticamente o cargo SUB.
